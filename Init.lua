@@ -185,6 +185,7 @@ function Peachpies.GetSpellCharges(spellIdentifier)
 end
 
 local known_charge_spells = {}
+local get_spell_cooldown_active_safe
 
 local function get_spell_charge_usable_safe(spellid)
 	if not C_Spell_GetSpellCharges then
@@ -194,36 +195,23 @@ local function get_spell_charge_usable_safe(spellid)
 	if not ok or not info then
 		return nil
 	end
-	-- A non-nil result proves this spell is charge-based. Never fall back to
-	-- GetSpellCooldown for it: regular cooldown queries can report "ready"
-	-- while the charge is still recharging.
 	known_charge_spells[spellid] = true
-	local ok_max, maxCharges = pcall(function() return info.maxCharges end)
-	if not ok_max or is_secret(maxCharges) or type(maxCharges) ~= "number" or maxCharges <= 0 then
-		return nil
-	end
 	local ok_current, currentCharges = pcall(function() return info.currentCharges end)
 	if ok_current and not is_secret(currentCharges) and type(currentCharges) == "number" then
 		return currentCharges > 0
 	end
-	local ok_active, active = pcall(function() return info.isActive end)
-	if ok_active and not is_secret(active) and type(active) == "boolean" then
-		-- isActive is NeverSecret. False means at maximum charges; true means
-		-- recharging. A single-charge spell recharging means zero charges.
-		-- For multi-charge spells true is ambiguous (1/2 or 0/2 charges), so
-		-- return nil and let callers use their charge history.
-		if not active then
-			return true
-		end
-		if maxCharges <= 1 then
-			return false
-		end
-		return nil
+	-- currentCharges is hidden in restricted combat. Do NOT use
+	-- SpellChargeInfo.isActive here: in 12.2 PTR it can return false while
+	-- Arcane Orb is recharging (currentCharges=0). Use SpellCooldownInfo's
+	-- NeverSecret isActive/isOnGCD flags instead.
+	local active = get_spell_cooldown_active_safe(spellid)
+	if active ~= nil then
+		return not active
 	end
 	return nil
 end
 
-local function get_spell_cooldown_active_safe(spellid)
+get_spell_cooldown_active_safe = function(spellid)
 	if not C_Spell_GetSpellCooldown then
 		return nil
 	end
