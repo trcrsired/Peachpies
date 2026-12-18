@@ -275,7 +275,7 @@ end
 function Peachpies.GridsQueueSpells(castingspellid,castendTimeMS,castingqueue,backgrounds,cooldowns,bgi,edi)
 	local castingqueue1 = castingqueue[1]
 	local starti = 1
-	if castingqueue1 == castingspellid then
+	if castingspellid and castingspellid ~= 0 and castendTimeMS and castendTimeMS > 0 and castingqueue1 == castingspellid then
 		local gtmms = GetTime()*1000
 		if castendTimeMS < gtmms + 800 then
 			starti = 2
@@ -283,9 +283,11 @@ function Peachpies.GridsQueueSpells(castingspellid,castendTimeMS,castingqueue,ba
 	end
 	for i=bgi,edi do
 		local spellid = castingqueue[starti]
-		backgrounds[i]:SetTexture(GetSpellTexture(spellid))
-		local cd_start, cd_duration, cd_enabled, cd_modRate = GetSpellCooldown(spellid)
-		cooldowns[i]:SetCooldown(cd_start, cd_duration, cd_modRate)
+		if spellid then
+			backgrounds[i]:SetTexture(GetSpellTexture(spellid))
+			local cd_start, cd_duration, cd_enabled, cd_modRate = GetSpellCooldown(spellid)
+			cooldowns[i]:SetCooldown(cd_start, cd_duration, cd_modRate)
+		end
 		starti = starti + 1
 	end
 end

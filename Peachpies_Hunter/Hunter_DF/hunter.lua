@@ -4,16 +4,16 @@ local unit_range = Peachpies.unit_range
 local Peachpies_GridsSpellMinitoring = Peachpies.GridsSpellMonitoring
 local coyield = coroutine.yield
 local is_spell_known = Peachpies.is_spell_known
-local UnitPower = UnitPower
-local UnitPowerMax = UnitPowerMax
+local UnitPower = Peachpies.UnitPower
+local UnitPowerMax = Peachpies.UnitPowerMax
 local GetTime = GetTime
-local GetHaste = GetHaste
+local GetHaste = Peachpies.GetHaste
 local player_in_pvp = Peachpies.player_in_pvp
-local UnitCastingInfo = UnitCastingInfo
+local UnitCastingInfo = Peachpies.UnitCastingInfo
 local Peachpies_GridCenter = Peachpies.GridCenter
-local UnitIsUnit = UnitIsUnit
+local UnitIsUnit = Peachpies.UnitIsUnit
 local UnitAffectingCombat = UnitAffectingCombat
-local UnitIsVisible = UnitIsVisible
+local UnitIsVisible = Peachpies.UnitIsVisible
 local GetSpellCharges = Peachpies.GetSpellCharges
 local UnitAura = Peachpies.UnitAura
 local GridsQueueSpells = Peachpies.GridsQueueSpells
@@ -61,7 +61,7 @@ local function cofunc(yd)
 	while true do
 		repeat
 		if yd == 0 then
-			specialization = GetSpecialization()
+			specialization = Peachpies.GetSpecialization()
 			if specialization == 5 then
 				specialization = 3
 			end

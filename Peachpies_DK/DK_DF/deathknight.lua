@@ -4,20 +4,20 @@ local unit_range = Peachpies.unit_range
 local Peachpies_GridsSpellMinitoring = Peachpies.GridsSpellMonitoring
 local coyield = coroutine.yield
 local is_spell_known = Peachpies.is_spell_known
-local UnitPower = UnitPower
-local UnitPowerMax = UnitPowerMax
-local UnitCastingInfo = UnitCastingInfo
+local UnitPower = Peachpies.UnitPower
+local UnitPowerMax = Peachpies.UnitPowerMax
+local UnitCastingInfo = Peachpies.UnitCastingInfo
 local Peachpies_GridCenter = Peachpies.GridCenter
-local UnitIsUnit = UnitIsUnit
+local UnitIsUnit = Peachpies.UnitIsUnit
 local UnitAffectingCombat = UnitAffectingCombat
-local UnitIsVisible = UnitIsVisible
+local UnitIsVisible = Peachpies.UnitIsVisible
 local UnitAura = Peachpies.UnitAura
 local GridsQueueSpells = Peachpies.GridsQueueSpells
 local wipe = wipe
 local is_spell_not_cooldown = Peachpies.is_spell_not_cooldown
 local GetTime = GetTime
-local C_NamePlate_GetNamePlates = C_NamePlate.GetNamePlates
-local UnitCanAttack = UnitCanAttack
+local C_NamePlate_GetNamePlates = (C_NamePlate and C_NamePlate.GetNamePlates) or function() return nil end
+local UnitCanAttack = Peachpies.UnitCanAttack
 local GetSpellCharges = Peachpies.GetSpellCharges
 
 local monitored_spells =
@@ -58,7 +58,7 @@ local function cofunc(yd)
 	while true do
 		repeat
 		if yd == 0 then
-			specialization = GetSpecialization()
+			specialization = Peachpies.GetSpecialization()
 			monitor_spells = monitored_spells[specialization]
 			grids_profile = Peachpies.GridsConfig(Peachpies.GetProfile(),grids_meta)
 			if grids_profile.Enable and specialization == 3 then

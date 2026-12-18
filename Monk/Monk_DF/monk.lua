@@ -3,13 +3,13 @@ local Peachpies = LibStub("AceAddon-3.0"):GetAddon("Peachpies")
 local unit_range = Peachpies.unit_range
 local Peachpies_GridsSpellMinitoring = Peachpies.GridsSpellMonitoring
 local coyield = coroutine.yield
-local UnitPower = UnitPower
-local UnitPowerMax = UnitPowerMax
-local UnitCastingInfo = UnitCastingInfo
+local UnitPower = Peachpies.UnitPower
+local UnitPowerMax = Peachpies.UnitPowerMax
+local UnitCastingInfo = Peachpies.UnitCastingInfo
 local Peachpies_GridCenter = Peachpies.GridCenter
-local UnitIsUnit = UnitIsUnit
+local UnitIsUnit = Peachpies.UnitIsUnit
 local UnitAffectingCombat = UnitAffectingCombat
-local UnitIsVisible = UnitIsVisible
+local UnitIsVisible = Peachpies.UnitIsVisible
 local UnitAura = Peachpies.UnitAura
 local GridsQueueSpells = Peachpies.GridsQueueSpells
 local wipe = wipe
@@ -18,7 +18,7 @@ local is_spell_known_not_cooldown = Peachpies.is_spell_known_not_cooldown
 local enemies_in_range_count = Peachpies.enemies_in_range_count
 local IsUsableSpell = Peachpies.IsUsableSpell
 local GetSpellCharges = Peachpies.GetSpellCharges
-local UnitLevel = UnitLevel
+local UnitLevel = Peachpies.UnitLevel
 local IsSpellKnownOrOverridesKnown = Peachpies.IsSpellKnownOrOverridesKnown
 
 local monitored_spells =
@@ -60,7 +60,7 @@ local function cofunc(yd)
 	while true do
 		repeat
 		if yd == 0 then
-			specialization = GetSpecialization()
+			specialization = Peachpies.GetSpecialization()
 			monitored = monitored_spells[specialization]
 			grids_profile = Peachpies.GridsConfig(Peachpies.GetProfile(),grids_meta)
 			if grids_profile.Enable then

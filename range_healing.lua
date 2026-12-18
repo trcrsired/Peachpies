@@ -6,30 +6,30 @@ local IsInGroup = IsInGroup
 local GetNumGroupMembers = GetNumGroupMembers
 local GetSpellTexture = Peachpies.GetSpellTexture
 local GetSpellCooldown = Peachpies.GetSpellCooldown
-local GetSpellBonusHealing = GetSpellBonusHealing
-local GetCritChance = GetCritChance
-local UnitIsDeadOrGhost = UnitIsDeadOrGhost
+local GetSpellBonusHealing = Peachpies.GetSpellBonusHealing
+local GetCritChance = Peachpies.GetCritChance
+local UnitIsDeadOrGhost = Peachpies.UnitIsDeadOrGhost
 local player_in_pvp = Peachpies.player_in_pvp
-local UnitIsVisible = UnitIsVisible
-local UnitHealth = UnitHealth
-local UnitHealthMax = UnitHealthMax
-local UnitGetTotalHealAbsorbs = UnitGetTotalHealAbsorbs
+local UnitIsVisible = Peachpies.UnitIsVisible
+local UnitHealth = Peachpies.UnitHealth
+local UnitHealthMax = Peachpies.UnitHealthMax
+local UnitGetTotalHealAbsorbs = Peachpies.UnitGetTotalHealAbsorbs
 local Peachpies_GridCenter = Peachpies.GridCenter
 local Peachpies_Barset = Peachpies.BarSet
 local is_spell_known = Peachpies.is_spell_known
 local coyield = coroutine.yield
-local GetSpecialization = GetSpecialization
+local GetSpecialization = Peachpies.GetSpecialization
 local InCombatLockdown = InCombatLockdown
 local GetTime = GetTime
 local wipe = wipe
-local UnitIsFriend = UnitIsFriend
+local UnitIsFriend = Peachpies.UnitIsFriend
 local UnitAura = Peachpies.UnitAura
 local UnitExists = UnitExists
-local UnitInRaid = UnitInRaid
-local UnitIsUnit = UnitIsUnit
-local UnitInParty = UnitInParty
-local GetHaste = GetHaste
-local C_NamePlate_GetNamePlates = C_NamePlate.GetNamePlates
+local UnitInRaid = Peachpies.UnitInRaid
+local UnitIsUnit = Peachpies.UnitIsUnit
+local UnitInParty = Peachpies.UnitInParty
+local GetHaste = Peachpies.GetHaste
+local C_NamePlate_GetNamePlates = (C_NamePlate and C_NamePlate.GetNamePlates) or function() return nil end
 local math_huge = math.huge
 local UnitGUID = UnitGUID
 
@@ -82,9 +82,11 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	local grid_hider = grid_meta.actionbutton_hider
 
 	local spellid = find_known_spell(spells)
-	if spellid and not is_spell_known(spellid) then
+	if not spellid or not is_spell_known(spellid) then
 		grid_frame:Hide()
-		bar_frame:Hide()
+		if bar_frame then
+			bar_frame:Hide()
+		end
 		if grid_hider then
 			grid_hider:Show()
 		end
@@ -417,7 +419,7 @@ function Peachpies.create_range_healing_spell_coroutine(metadata)
 		local grid_hider = grid_meta.actionbutton_hider
 		local grid_profile
 		local bar_frame
-		if bar_frame then
+		if bar_meta then
 			bar_frame = bar_meta.frame
 		end
 		local bar_profile
@@ -430,7 +432,7 @@ function Peachpies.create_range_healing_spell_coroutine(metadata)
 			repeat
 			if yd == 0 then
 				current_spell = find_known_spell(spells)
-				if ( specialization == nil or GetSpecialization() == specialization ) and current_spell then
+				if ( specialization == nil or Peachpies.GetSpecialization() == specialization ) and current_spell then
 					local profile = Peachpies.GetProfile(nameinfo.key)
 					grid_profile = Peachpies.GridConfig(profile,grid_meta)
 					if bar_meta ~= nil and not bar_profile then

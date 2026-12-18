@@ -1,8 +1,8 @@
 local Peachpies = LibStub("AceAddon-3.0"):GetAddon("Peachpies")
 
-local UnitIsVisible = UnitIsVisible
+local UnitIsVisible = Peachpies.UnitIsVisible
 local InCombatLockdown = InCombatLockdown
-local CheckInteractDistance = CheckInteractDistance
+local CheckInteractDistance = Peachpies.CheckInteractDistance
 
 Peachpies.AddCoroutine(coroutine.create(Peachpies.create_range_healing_spell_coroutine(
 {

@@ -1,7 +1,7 @@
 local Peachpies = LibStub("AceAddon-3.0"):GetAddon("Peachpies")
 
-local UnitInRange = UnitInRange
-local UnitIsVisible = UnitIsVisible
+local UnitInRange = Peachpies.UnitInRange
+local UnitIsVisible = Peachpies.UnitIsVisible
 
 Peachpies.AddCoroutine(coroutine.create(Peachpies.create_range_healing_spell_coroutine(
 {

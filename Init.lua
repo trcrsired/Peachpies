@@ -1,4 +1,13 @@
 local Peachpies = LibStub("AceAddon-3.0"):NewAddon("Peachpies","AceEvent-3.0","AceConsole-3.0")
+local issecretvalue = issecretvalue or function() return false end
+local issecrettable = issecrettable or function() return false end
+local function is_secret(value)
+	return issecretvalue(value)
+end
+local function is_secret_table(value)
+	return type(value) == "table" and issecrettable(value)
+end
+Peachpies.is_secret = is_secret
 local cvar_width,cvar_height
 
 if GetCurrentScaledResolution then
@@ -74,76 +83,320 @@ function Peachpies:loadevent(p,event,...)
 end
 
 
-if GetSpellCooldown then
-Peachpies.GetSpellCooldown = GetSpellCooldown
-else
-local C_Spell_GetSpellCooldown = C_Spell.GetSpellCooldown
+local C_Spell_GetSpellCooldown = C_Spell and C_Spell.GetSpellCooldown
+local legacy_GetSpellCooldown = GetSpellCooldown
 function Peachpies.GetSpellCooldown(...)
-	local t = C_Spell_GetSpellCooldown(...)
-	return t.startTime, t.duration, t.isEnabled, t.modRate
-end
-end
-
-if IsUsableSpell then
-Peachpies.IsUsableSpell = IsUsableSpell
-else
-Peachpies.IsUsableSpell = C_Spell.IsSpellUsable
-end
-
-if GetSpellCharges then
-	Peachpies.GetSpellCharges = GetSpellCharges
-else
-	local C_Spell_GetSpellCharges = C_Spell.GetSpellCharges
-	Peachpies.GetSpellCharges = function(...)
-		local chargeInfo = C_Spell_GetSpellCharges(...)
-		if chargeInfo then
-			return chargeInfo.currentCharges, chargeInfo.maxCharges,
-				chargeInfo.cooldownStartTime, chargeInfo.cooldownDuration,
-				chargeInfo.chargeModRate 
-		else
-			return 0,0,0,0,0
+	local startTime, duration, isEnabled, modRate
+	if C_Spell_GetSpellCooldown then
+		local info = C_Spell_GetSpellCooldown(...)
+		if not info or is_secret_table(info) then
+			return 0, 0, false, 0
 		end
+		startTime, duration, isEnabled, modRate = info.startTime, info.duration, info.isEnabled, info.modRate
+	elseif legacy_GetSpellCooldown then
+		startTime, duration, isEnabled, modRate = legacy_GetSpellCooldown(...)
+	else
+		return 0, 0, false, 0
 	end
-end
-
-if UnitAura then
-	Peachpies.UnitAura = UnitAura
-else
-local C_UnitAuras_GetAuraDataByIndex = C_UnitAuras.GetAuraDataByIndex
-local AuraUtil_UnpackAuraData = AuraUtil.UnpackAuraData
-function Peachpies.UnitAura(...)
-	local auraData = C_UnitAuras_GetAuraDataByIndex(...)
-	if not auraData then
-		return
+	if is_secret(startTime) or is_secret(duration) or is_secret(isEnabled) or is_secret(modRate) then
+		return 0, 0, false, 0
 	end
-	return AuraUtil_UnpackAuraData(auraData)
+	return startTime or 0, duration or 0, isEnabled, modRate or 0
 end
 
+local C_Spell_IsSpellUsable = C_Spell and C_Spell.IsSpellUsable
+local legacy_IsUsableSpell = IsUsableSpell
+function Peachpies.IsUsableSpell(...)
+	local usable, insufficientPower
+	if C_Spell_IsSpellUsable then
+		usable, insufficientPower = C_Spell_IsSpellUsable(...)
+	elseif legacy_IsUsableSpell then
+		usable, insufficientPower = legacy_IsUsableSpell(...)
+	else
+		return false, true
+	end
+	if is_secret(usable) or is_secret(insufficientPower) then
+		return false, true
+	end
+	return usable, insufficientPower
 end
 
-if GetSpellInfo then
-	Peachpies.GetSpellInfo = GetSpellInfo
-else
-	local C_Spell_GetSpellInfo = C_Spell.GetSpellInfo
-	function Peachpies.GetSpellInfo(...)
+local C_Spell_GetSpellCharges = C_Spell and C_Spell.GetSpellCharges
+local legacy_GetSpellCharges = GetSpellCharges
+function Peachpies.GetSpellCharges(...)
+	local currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate
+	if C_Spell_GetSpellCharges then
+		local info = C_Spell_GetSpellCharges(...)
+		if not info or is_secret_table(info) then
+			return 0, 0, 0, 0, 0
+		end
+		currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate =
+			info.currentCharges, info.maxCharges, info.cooldownStartTime, info.cooldownDuration, info.chargeModRate
+	elseif legacy_GetSpellCharges then
+		currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate = legacy_GetSpellCharges(...)
+	else
+		return 0, 0, 0, 0, 0
+	end
+	if is_secret(currentCharges) or is_secret(maxCharges) or is_secret(cooldownStartTime) or is_secret(cooldownDuration) or is_secret(chargeModRate) then
+		return 0, 0, 0, 0, 0
+	end
+	return currentCharges or 0, maxCharges or 0, cooldownStartTime or 0, cooldownDuration or 0, chargeModRate or 0
+end
+
+local C_UnitAuras_GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+local legacy_UnitAura = UnitAura
+function Peachpies.UnitAura(unit, index, filter)
+	local name, icon, count, debuffType, duration, expirationTime, source, isStealable, nameplateShowPersonal, spellId
+	if C_UnitAuras_GetAuraDataByIndex then
+		local aura = C_UnitAuras_GetAuraDataByIndex(unit, index, filter)
+		if not aura or is_secret_table(aura) then
+			return nil
+		end
+		name = aura.name
+		icon = aura.icon
+		count = aura.applications
+		debuffType = aura.dispelName
+		duration = aura.duration
+		expirationTime = aura.expirationTime
+		source = aura.sourceUnit
+		isStealable = aura.isStealable
+		nameplateShowPersonal = aura.nameplateShowPersonal
+		spellId = aura.spellId
+	elseif legacy_UnitAura then
+		name, icon, count, debuffType, duration, expirationTime, source, isStealable, nameplateShowPersonal, spellId = legacy_UnitAura(unit, index, filter)
+	else
+		return nil
+	end
+	if is_secret(name) or is_secret(icon) or is_secret(count) or is_secret(debuffType) or is_secret(duration) or is_secret(expirationTime) or is_secret(source) or is_secret(isStealable) or is_secret(nameplateShowPersonal) or is_secret(spellId) then
+		return nil
+	end
+	return name, icon, count or 0, debuffType, duration or 0, expirationTime or 0, source, isStealable or false, nameplateShowPersonal or false, spellId or 0
+end
+
+local C_Spell_GetSpellInfo = C_Spell and C_Spell.GetSpellInfo
+local legacy_GetSpellInfo = GetSpellInfo
+function Peachpies.GetSpellInfo(...)
+	if C_Spell_GetSpellInfo then
 		local spellInfo = C_Spell_GetSpellInfo(...)
-		if spellInfo == nil then
+		if not spellInfo or is_secret_table(spellInfo) then
 			return
 		end
-		-- name, rank, icon, castTime, minRange, maxRange, spellID, originalIcon
-		return spellInfo.name, spellInfo.rank, spellInfo.iconID, spellInfo.castTime,
-			spellInfo.minRange, spellInfo.maxRange, spellInfo.maxRange, spellInfo.originalIconID
+		local name = spellInfo.name
+		if is_secret(name) then
+			return
+		end
+		return name, nil, spellInfo.iconID, spellInfo.castTime, spellInfo.minRange, spellInfo.maxRange, spellInfo.spellID, spellInfo.originalIconID
+	elseif legacy_GetSpellInfo then
+		local name, rank, icon, castTime, minRange, maxRange, spellID, originalIcon = legacy_GetSpellInfo(...)
+		return name, rank, icon, castTime, minRange, maxRange, spellID, originalIcon
 	end
 end
 
-if GetSpellTexture then
-	local GetSpellTexture = GetSpellTexture
-	Peachpies.GetSpellTexture = function(spellIdentifier)
-		local filedataid = GetSpellTexture(spellIdentifier)
-		return filedataid,filedataid
+local C_Spell_GetSpellTexture = C_Spell and C_Spell.GetSpellTexture
+local legacy_GetSpellTexture = GetSpellTexture
+function Peachpies.GetSpellTexture(spellIdentifier)
+	if spellIdentifier == nil then
+		return nil
 	end
-else
-	Peachpies.GetSpellTexture = C_Spell.GetSpellTexture
+	local iconID, originalIconID, conditionalIconID
+	if C_Spell_GetSpellTexture then
+		iconID, originalIconID, conditionalIconID = C_Spell_GetSpellTexture(spellIdentifier)
+	elseif legacy_GetSpellTexture then
+		iconID = legacy_GetSpellTexture(spellIdentifier)
+		originalIconID = iconID
+	else
+		return nil
+	end
+	if is_secret(iconID) or is_secret(originalIconID) or is_secret(conditionalIconID) then
+		return nil
+	end
+	return iconID or originalIconID
+end
+
+-- Safe wrappers for unit APIs that may return secret values in 12.x restricted contexts.
+local raw_UnitHealth = UnitHealth
+function Peachpies.UnitHealth(unit, usePredicted)
+	if not raw_UnitHealth then return 0 end
+	local value = raw_UnitHealth(unit, usePredicted)
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_UnitHealthMax = UnitHealthMax
+function Peachpies.UnitHealthMax(unit)
+	if not raw_UnitHealthMax then return 0 end
+	local value = raw_UnitHealthMax(unit)
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_UnitPower = UnitPower
+function Peachpies.UnitPower(unit, powerType, unmodified)
+	if not raw_UnitPower then return 0 end
+	local value = raw_UnitPower(unit, powerType, unmodified)
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_UnitPowerMax = UnitPowerMax
+function Peachpies.UnitPowerMax(unit, powerType, unmodified)
+	if not raw_UnitPowerMax then return 0 end
+	local value = raw_UnitPowerMax(unit, powerType, unmodified)
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_UnitLevel = UnitLevel
+function Peachpies.UnitLevel(unit)
+	if not raw_UnitLevel then return 0 end
+	local value = raw_UnitLevel(unit)
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_UnitGetTotalHealAbsorbs = UnitGetTotalHealAbsorbs
+function Peachpies.UnitGetTotalHealAbsorbs(unit)
+	if not raw_UnitGetTotalHealAbsorbs then return 0 end
+	local value = raw_UnitGetTotalHealAbsorbs(unit)
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_UnitCastingInfo = UnitCastingInfo
+function Peachpies.UnitCastingInfo(unit)
+	if not raw_UnitCastingInfo then
+		return nil, nil, nil, 0, 0, nil, nil, nil, 0
+	end
+	local name, displayName, texture, startMs, endMs, isTradeskill, castID, notInterruptible, spellId = raw_UnitCastingInfo(unit)
+	if is_secret(name) or is_secret(displayName) or is_secret(texture) or is_secret(startMs) or is_secret(endMs) or is_secret(isTradeskill) or is_secret(castID) or is_secret(notInterruptible) or is_secret(spellId) then
+		return nil, nil, nil, 0, 0, nil, nil, nil, 0
+	end
+	return name, displayName, texture, startMs or 0, endMs or 0, isTradeskill, castID, notInterruptible, spellId or 0
+end
+
+local raw_UnitIsUnit = UnitIsUnit
+function Peachpies.UnitIsUnit(unit1, unit2)
+	if not raw_UnitIsUnit then return false end
+	local value = raw_UnitIsUnit(unit1, unit2)
+	if is_secret(value) then return false end
+	return value
+end
+
+local raw_UnitIsVisible = UnitIsVisible
+function Peachpies.UnitIsVisible(unit)
+	if not raw_UnitIsVisible then return true end
+	local value = raw_UnitIsVisible(unit)
+	if is_secret(value) then return false end
+	return value
+end
+
+local raw_UnitInRange = UnitInRange
+function Peachpies.UnitInRange(unit)
+	if not raw_UnitInRange then return false, false end
+	local inRange, checkedRange = raw_UnitInRange(unit)
+	if is_secret(inRange) or is_secret(checkedRange) then return false, false end
+	return inRange, checkedRange
+end
+
+local raw_CheckInteractDistance = CheckInteractDistance
+function Peachpies.CheckInteractDistance(unit, distIndex)
+	if not raw_CheckInteractDistance then return false end
+	local value = raw_CheckInteractDistance(unit, distIndex)
+	if is_secret(value) then return false end
+	return value
+end
+
+local raw_UnitInRaid = UnitInRaid
+function Peachpies.UnitInRaid(unit)
+	if not raw_UnitInRaid then return nil end
+	local value = raw_UnitInRaid(unit)
+	if is_secret(value) then return nil end
+	return value
+end
+
+local raw_UnitInParty = UnitInParty
+function Peachpies.UnitInParty(unit)
+	if not raw_UnitInParty then return false end
+	local value = raw_UnitInParty(unit)
+	if is_secret(value) then return false end
+	return value
+end
+
+local raw_UnitCanAttack = UnitCanAttack
+function Peachpies.UnitCanAttack(unit1, unit2)
+	if not raw_UnitCanAttack then return false end
+	local value = raw_UnitCanAttack(unit1, unit2)
+	if is_secret(value) then return false end
+	return value
+end
+
+local raw_UnitIsDeadOrGhost = UnitIsDeadOrGhost
+function Peachpies.UnitIsDeadOrGhost(unit)
+	if not raw_UnitIsDeadOrGhost then return false end
+	local value = raw_UnitIsDeadOrGhost(unit)
+	if is_secret(value) then return false end
+	return value
+end
+
+local raw_UnitIsFriend = UnitIsFriend
+function Peachpies.UnitIsFriend(unit1, unit2)
+	if not raw_UnitIsFriend then return false end
+	local value = raw_UnitIsFriend(unit1, unit2)
+	if is_secret(value) then return false end
+	return value
+end
+
+local C_Item_IsItemInRange = C_Item and C_Item.IsItemInRange
+function Peachpies.IsItemInRange(itemID, unit)
+	if not C_Item_IsItemInRange then return false end
+	local ok, value = pcall(C_Item_IsItemInRange, itemID, unit)
+	if not ok or is_secret(value) then return false end
+	return value
+end
+
+local raw_GetHaste = GetHaste
+function Peachpies.GetHaste()
+	if not raw_GetHaste then return 0 end
+	local value = raw_GetHaste()
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_GetCritChance = GetCritChance
+function Peachpies.GetCritChance()
+	if not raw_GetCritChance then return 0 end
+	local value = raw_GetCritChance()
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_GetSpellBonusHealing = GetSpellBonusHealing
+function Peachpies.GetSpellBonusHealing()
+	if not raw_GetSpellBonusHealing then return 0 end
+	local value = raw_GetSpellBonusHealing()
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local raw_GetMasteryEffect = GetMasteryEffect
+function Peachpies.GetMasteryEffect()
+	if not raw_GetMasteryEffect then return 0 end
+	local value = raw_GetMasteryEffect()
+	if is_secret(value) then return 0 end
+	return value or 0
+end
+
+local C_SpecializationInfo_GetSpecialization = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization
+local raw_GetSpecialization = GetSpecialization
+function Peachpies.GetSpecialization(...)
+	local value
+	if C_SpecializationInfo_GetSpecialization then
+		value = C_SpecializationInfo_GetSpecialization(...)
+	elseif raw_GetSpecialization then
+		value = raw_GetSpecialization(...)
+	end
+	if is_secret(value) then return 0 end
+	return value or 0
 end
 
 local coroutines = {}
@@ -190,7 +443,7 @@ local function cofunc()
 	Peachpies:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED",resume,0)
 	Peachpies:RegisterEvent("PLAYER_TALENT_UPDATE",resume,0)
 	Peachpies:RegisterMessage("Peachpies_OnProfileChanged",resume,0)
-	local UnitIsUnit = UnitIsUnit
+	local UnitIsUnit = Peachpies.UnitIsUnit
 	local function functionresume(tag,s,unit,...)
 		if unit == "player" or UnitIsUnit(unit,"player") then
 			coresume(current,tag,s,unit,...)
@@ -279,14 +532,14 @@ function Peachpies:OnEnable()
 		coroutine.wrap(cofunc)()
 	end
 end
-local IsItemInRange = IsItemInRange or nop
-local CheckInteractDistance = CheckInteractDistance or nop
-local UnitInRange = UnitInRange or nop
+local IsItemInRange = Peachpies.IsItemInRange
+local CheckInteractDistance = Peachpies.CheckInteractDistance
+local UnitInRange = Peachpies.UnitInRange
 local InCombatLockdown = InCombatLockdown
-local UnitIsVisible = UnitIsVisible or nop
-local UnitIsUnit = UnitIsUnit
-local UnitCanAttack = UnitCanAttack
-local isRetail = WOW_PROJECT_MAINLINE == WOW_PROJECT_MAINLINE
+local UnitIsVisible = Peachpies.UnitIsVisible
+local UnitIsUnit = Peachpies.UnitIsUnit
+local UnitCanAttack = Peachpies.UnitCanAttack
+local isRetail = WOW_PROJECT_ID == WOW_PROJECT_MAINLINE
 local isClassic = WOW_PROJECT_ID == (WOW_PROJECT_CLASSIC or 2)
 Peachpies.isRetail = isRetail
 Peachpies.isClassic = isClassic
@@ -317,7 +570,7 @@ function Peachpies.unit_range(uId)
 	end
 end
 
-if WOW_PROJECT_MAINLINE == WOW_PROJECT_MAINLINE then
+if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE and C_PvP and C_PvP.IsPVPMap then
 
 local C_PvP_IsPVPMap = C_PvP.IsPVPMap
 
@@ -331,12 +584,22 @@ Peachpies.player_in_pvp = nop
 
 end
 
-if IsSpellKnown then
-Peachpies.is_spell_known = IsSpellKnown
-elseif IsUsableSpell then
-Peachpies.is_spell_known = IsUsableSpell
-else
-Peachpies.is_spell_known = function() return true end
+local C_SpellBook_IsSpellKnown = C_SpellBook and C_SpellBook.IsSpellKnown
+local C_SpellBook_IsSpellKnownOrInSpellBook = C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
+local legacy_IsSpellKnown = IsSpellKnown
+function Peachpies.is_spell_known(spellid)
+	local value
+	if C_SpellBook_IsSpellKnown then
+		value = C_SpellBook_IsSpellKnown(spellid)
+	elseif C_SpellBook_IsSpellKnownOrInSpellBook then
+		value = C_SpellBook_IsSpellKnownOrInSpellBook(spellid, nil, true)
+	elseif legacy_IsSpellKnown then
+		value = legacy_IsSpellKnown(spellid)
+	else
+		return true
+	end
+	if is_secret(value) then return false end
+	return not not value
 end
 
 local is_spell_known = Peachpies.is_spell_known
@@ -355,7 +618,19 @@ end
 
 Peachpies.is_spell_not_cooldown = is_spell_not_cooldown
 
-Peachpies.IsSpellKnownOrOverridesKnown = IsSpellKnownOrOverridesKnown
+local legacy_IsSpellKnownOrOverridesKnown = IsSpellKnownOrOverridesKnown
+function Peachpies.IsSpellKnownOrOverridesKnown(spellid)
+	local value
+	if C_SpellBook_IsSpellKnownOrInSpellBook then
+		value = C_SpellBook_IsSpellKnownOrInSpellBook(spellid, nil, true)
+	elseif legacy_IsSpellKnownOrOverridesKnown then
+		value = legacy_IsSpellKnownOrOverridesKnown(spellid)
+	else
+		value = Peachpies.is_spell_known(spellid)
+	end
+	if is_secret(value) then return false end
+	return not not value
+end
 
 local function is_spell_known_not_cooldown(spellid)
 	if not is_spell_known(spellid) then
@@ -383,8 +658,8 @@ function Peachpies.monitor_spells_maximum(tb)
 	return maximum_count,tb
 end
 
-local UnitCanAttack = UnitCanAttack
-local C_NamePlate_GetNamePlates = C_NamePlate.GetNamePlates
+local UnitCanAttack = Peachpies.UnitCanAttack
+local C_NamePlate_GetNamePlates = (C_NamePlate and C_NamePlate.GetNamePlates) or function() return nil end
 
 local unit_range = Peachpies.unit_range
 

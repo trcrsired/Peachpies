@@ -1,7 +1,7 @@
 local Peachpies = LibStub("AceAddon-3.0"):GetAddon("Peachpies")
 
-local CheckInteractDistance = CheckInteractDistance
-local UnitInRange = UnitInRange
+local CheckInteractDistance = Peachpies.CheckInteractDistance
+local UnitInRange = Peachpies.UnitInRange
 
 Peachpies.AddCoroutine(coroutine.create(Peachpies.create_range_healing_spell_coroutine(
 {
