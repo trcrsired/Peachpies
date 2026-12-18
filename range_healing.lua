@@ -11,9 +11,11 @@ local GetCritChance = Peachpies.GetCritChance
 local UnitIsDeadOrGhost = Peachpies.UnitIsDeadOrGhost
 local player_in_pvp = Peachpies.player_in_pvp
 local UnitIsVisible = Peachpies.UnitIsVisible
-local UnitHealth = Peachpies.UnitHealth
-local UnitHealthMax = Peachpies.UnitHealthMax
-local UnitGetTotalHealAbsorbs = Peachpies.UnitGetTotalHealAbsorbs
+local raw_UnitHealth = UnitHealth
+local raw_UnitHealthMax = UnitHealthMax
+local raw_UnitGetTotalHealAbsorbs = UnitGetTotalHealAbsorbs
+local is_secret = Peachpies.is_secret
+local table_sort = table.sort
 local Peachpies_GridCenter = Peachpies.GridCenter
 local Peachpies_Barset = Peachpies.BarSet
 local is_spell_known = Peachpies.is_spell_known
@@ -35,6 +37,43 @@ local math_huge = math.huge
 local UnitGUID = UnitGUID
 
 local temp_tb = {}
+
+-- Expected effective healing of one cast on a target with the given missing
+-- health, accounting for crit chance and crit healing multiplier.
+-- applytype 1: direct heal (crit applies to the whole cast, e.g. Vivify)
+-- applytype 2: heal-over-time (use expected total capped by missing health)
+function Peachpies.ExpectedEffectiveHeal(base_heal, crit, crit_multiplier, deficit, applytype)
+	if not base_heal or base_heal <= 0 or not deficit or deficit <= 0 then
+		return 0
+	end
+	if crit < 0 then crit = 0 elseif crit > 1 then crit = 1 end
+	local expected_full = base_heal * ((1 - crit) + crit * crit_multiplier)
+	if applytype == 2 then
+		if deficit < expected_full then return deficit end
+		return expected_full
+	end
+	local crit_heal = base_heal * crit_multiplier
+	local noncrit_effective = base_heal < deficit and base_heal or deficit
+	local crit_effective = crit_heal < deficit and crit_heal or deficit
+	return (1 - crit) * noncrit_effective + crit * crit_effective
+end
+
+local function read_health_deficit(unit)
+	if not raw_UnitHealth or not raw_UnitHealthMax then return nil end
+	local h = raw_UnitHealth(unit)
+	local m = raw_UnitHealthMax(unit)
+	if is_secret(h) or is_secret(m) then return nil end
+	if type(h) ~= "number" or type(m) ~= "number" then return nil end
+	if raw_UnitGetTotalHealAbsorbs then
+		local heal_absorb = raw_UnitGetTotalHealAbsorbs(unit)
+		if is_secret(heal_absorb) then return nil end
+		if type(heal_absorb) == "number" and heal_absorb > 0 then
+			m = m + heal_absorb
+		end
+	end
+	if h < m then return m - h end
+	return 0
+end
 
 local function find_known_spell(spells)
 	if type(spells) == "table" then
@@ -133,6 +172,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	local range_function = metadata.unit_in_range
 	local visible_counts = 0
 	local applying_counts = 0
+	local health_unavailable = false
 
 --	local eventfeedback = metadata.eventfeedback
 
@@ -233,13 +273,11 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 				end
 				if is_applying then
 					applying_counts = applying_counts + 1
-					local h = UnitHealth(u)
-					local m = UnitHealthMax(u)
-					if UnitGetTotalHealAbsorbs then
-						m = m + UnitGetTotalHealAbsorbs(u)
-					end
-					if h < m then
-						temp_tb[#temp_tb+1] = m-h
+					local deficit = read_health_deficit(u)
+					if deficit == nil then
+						health_unavailable = true
+					elseif deficit > 0 then
+						temp_tb[#temp_tb+1] = deficit
 					end
 				end
 			end
@@ -283,6 +321,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		return
 	end
 	local crit = GetCritChance() / 100
+	if crit < 0 then crit = 0 elseif crit > 1 then crit = 1 end
 	local spell_healing_base = GetSpellBonusHealing() * metadata.constant
 
 	if not inraid and metadata.raidcooldown2x then
@@ -290,84 +329,69 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	end
 
 	local applytype = metadata.applytype
---[[
-0: no apply
-1: instant (like vivify) -- this is the default one
-2: hot
-]]
+	-- 1: direct heal (crit is all-or-nothing on the cast, e.g. Vivify)
+	-- 2: heal-over-time (spread over ticks, use expected total capped by deficit)
 	if applytype == nil then
 		applytype = 1
 	end
-	local health_deficits = 0
 
-	local inpvp = player_in_pvp()
+	local crit_multiplier = player_in_pvp() and 1.5 or 2.0
+	local noncrit_heal = spell_healing_base
+	local crit_heal = noncrit_heal * crit_multiplier
+	local expected_full_heal = noncrit_heal * ((1 - crit) + crit * crit_multiplier)
 
-	local full_point = spell_healing_base
-
-	local scaled_shb = spell_healing_base
+	local function expected_effective_heal(deficit)
+		return Peachpies.ExpectedEffectiveHeal(noncrit_heal, crit, crit_multiplier, deficit, applytype)
+	end
 
 	local caps = metadata.caps
+	local health_deficits = 0
+	local total_healing = 0
 
-	if caps and 0 < caps and caps < #temp_tb then
-		local factor = caps / #temp_tb
-		scaled_shb = scaled_shb * factor
-		full_point = full_point * factor
-	end
-
-	local pvp_coeff = (1+crit * 0.5)
-	local total_healing = spell_healing_base * pvp_coeff
-	local full_effect = total_healing
-	if inpvp then
-		full_point = full_point * 1.5
-		pvp_coeff = 1 + 0.5 * crit
+	if health_unavailable then
+		-- Unit health values are secret in restricted combat, so overheal/deficits
+		-- cannot be read by addon Lua. Estimate using full expected healing on
+		-- applicable targets (coverage), scaled by the spell's target cap.
+		local effective_targets = applying_counts
+		local target_slots
+		if caps then
+			if effective_targets > caps then effective_targets = caps end
+			target_slots = caps
+		else
+			target_slots = visible_counts
+		end
+		health_deficits = expected_full_heal * effective_targets
+		total_healing = expected_full_heal * target_slots
 	else
-		full_point = full_point * 2
-		pvp_coeff = 1 + crit
-	end
-	if applytype == 1 then
-		local crtht = scaled_shb * (1-crit)
-		for i=1,#temp_tb do
-			local ele = temp_tb[i]
-			if ele < scaled_shb then
-				health_deficits = health_deficits + ele
-			elseif ele < full_point then
-				health_deficits = health_deficits + crtht + crit * ele
-			else
-				health_deficits = health_deficits + full_effect
-			end
+		local injured = #temp_tb
+		if caps and injured > caps then
+			table_sort(temp_tb, function(a,b) return a > b end)
+			injured = caps
 		end
-	elseif applytype == 2 then
-		for i=1,#temp_tb do
-			local ele = temp_tb[i]
-			if ele < full_point then
-				health_deficits = health_deficits + ele
-			else
-				health_deficits = health_deficits + full_effect
-			end
+		local expected_effective = 0
+		for i=1,injured do
+			expected_effective = expected_effective + expected_effective_heal(temp_tb[i])
+		end
+		health_deficits = expected_effective
+		if caps then
+			total_healing = expected_full_heal * caps
+		else
+			total_healing = expected_full_heal * visible_counts
 		end
 	end
 
+	local manacost = metadata.manacost
+	if manacost and manacost > 0 then
+		health_deficits = health_deficits / manacost
+		total_healing = total_healing / manacost
+	end
 
 	Peachpies_GridCenter(grid_profile,applying_counts,effective_green_number,effective_blue_number,grid_meta.center_text)
-
 	if with_buff and not pbuff then
 		local gcd = 1.5/(1+GetHaste()/100)
 		Peachpies_GridCenter(grid_profile,first_disappear_expiration-timestamp,gcd,gcd*3,grid_meta.bottom_text,"%.1f")
 	end
 
-	if caps then
-		total_healing = total_healing * caps
-		if health_deficits > total_healing then
-			health_deficits = total_healing
-		end
-	else
-		total_healing = total_healing * visible_counts
-	end
-	local manacost = metadata.manacost
-	if manacost then
-		health_deficits = health_deficits/manacost
-		total_healing = total_healing/manacost
-	end
 	local bret = Peachpies_Barset(bar_profile,health_deficits,total_healing,bar_meta)
 	if grid_hider then
 		if bret then
