@@ -86,46 +86,58 @@ end
 local C_Secrets_ShouldCooldownsBeSecret = C_Secrets and C_Secrets.ShouldCooldownsBeSecret
 local C_Secrets_ShouldSpellCooldownBeSecret = C_Secrets and C_Secrets.ShouldSpellCooldownBeSecret
 local function cooldowns_are_secret(spellIdentifier)
-	if C_Secrets_ShouldCooldownsBeSecret and C_Secrets_ShouldCooldownsBeSecret() then
-		return true
-	end
+	-- Per-spell secrecy flags take priority over the global restriction state.
+	-- The GCD spell 61304 is whitelisted and must stay readable in combat.
 	if spellIdentifier ~= nil and C_Secrets_ShouldSpellCooldownBeSecret then
 		local ok, secret = pcall(C_Secrets_ShouldSpellCooldownBeSecret, spellIdentifier)
-		if ok and secret then
-			return true
+		if ok then
+			return not not secret
 		end
+	end
+	if C_Secrets_ShouldCooldownsBeSecret and C_Secrets_ShouldCooldownsBeSecret() then
+		return true
 	end
 	return false
 end
 
 local C_Spell_GetSpellCooldown = C_Spell and C_Spell.GetSpellCooldown
 local legacy_GetSpellCooldown = GetSpellCooldown
+local function get_charge_cooldown(spellIdentifier)
+	local chargeCurrent, chargeMax, chargeStart, chargeDuration, chargeModRate = Peachpies.GetSpellCharges(spellIdentifier)
+	if chargeMax and chargeMax > 0 and chargeCurrent and chargeCurrent < chargeMax
+		and chargeStart and chargeDuration and chargeDuration > 0 and chargeStart > 0 then
+		return chargeStart, chargeDuration, true, chargeModRate or 0
+	end
+end
+
 function Peachpies.GetSpellCooldown(spellIdentifier)
 	local startTime, duration, isEnabled, modRate
 	if cooldowns_are_secret(spellIdentifier) then
 		return 0, 0, false, 0
 	end
+	local valid = false
 	if C_Spell_GetSpellCooldown then
 		local info = C_Spell_GetSpellCooldown(spellIdentifier)
-		if not info or is_secret_table(info) then
-			return 0, 0, false, 0
+		if info and not is_secret_table(info) then
+			startTime, duration, isEnabled, modRate = info.startTime, info.duration, info.isEnabled, info.modRate
+			valid = true
 		end
-		startTime, duration, isEnabled, modRate = info.startTime, info.duration, info.isEnabled, info.modRate
 	elseif legacy_GetSpellCooldown then
 		startTime, duration, isEnabled, modRate = legacy_GetSpellCooldown(spellIdentifier)
-	else
-		return 0, 0, false, 0
+		valid = true
 	end
-	if is_secret(startTime) or is_secret(duration) or is_secret(isEnabled) or is_secret(modRate) then
-		return 0, 0, false, 0
+	if valid and (is_secret(startTime) or is_secret(duration) or is_secret(isEnabled) or is_secret(modRate)) then
+		valid = false
 	end
 	-- Charge-based abilities (e.g. Arcane Orb) expose their recharge through
 	-- C_Spell.GetSpellCharges; C_Spell.GetSpellCooldown may report 0/GCD while
 	-- a charge is still recharging. Surface the active recharge as the cooldown.
-	local chargeCurrent, chargeMax, chargeStart, chargeDuration, chargeModRate = Peachpies.GetSpellCharges(spellIdentifier)
-	if chargeMax and chargeMax > 0 and chargeCurrent and chargeCurrent < chargeMax
-		and chargeStart and chargeDuration and chargeDuration > 0 and chargeStart > 0 then
-		return chargeStart, chargeDuration, true, chargeModRate or 0
+	local chargeStart, chargeDuration, chargeEnabled, chargeModRate = get_charge_cooldown(spellIdentifier)
+	if chargeStart then
+		return chargeStart, chargeDuration, chargeEnabled, chargeModRate
+	end
+	if not valid then
+		return 0, 0, false, 0
 	end
 	return startTime or 0, duration or 0, isEnabled, modRate or 0
 end
@@ -649,7 +661,21 @@ local is_spell_known = Peachpies.is_spell_known
 
 local GetSpellCooldown = Peachpies.GetSpellCooldown
 
+local function spell_charge_usable(spellid)
+	local currentCharges, maxCharges = Peachpies.GetSpellCharges(spellid)
+	if maxCharges and maxCharges > 0 then
+		return currentCharges > 0
+	end
+end
+
 local function is_spell_not_cooldown(spellid)
+	if cooldowns_are_secret(spellid) then
+		return false
+	end
+	local charge_usable = spell_charge_usable(spellid)
+	if charge_usable ~= nil then
+		return charge_usable
+	end
 	local start, duration, enabled, modRate = GetSpellCooldown(spellid)
 
 	local _, gcd_duration = GetSpellCooldown(61304)
@@ -678,6 +704,13 @@ end
 local function is_spell_known_not_cooldown(spellid)
 	if not is_spell_known(spellid) then
 		return nil
+	end
+	if cooldowns_are_secret(spellid) then
+		return false
+	end
+	local charge_usable = spell_charge_usable(spellid)
+	if charge_usable ~= nil then
+		return charge_usable
 	end
 	local start, duration, enabled, modRate = GetSpellCooldown(spellid)
 
