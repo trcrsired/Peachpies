@@ -4,6 +4,8 @@ local unit_range = Peachpies.unit_range
 local Peachpies_GridsSpellMinitoring = Peachpies.GridsSpellMonitoring
 local coyield = coroutine.yield
 local is_spell_known = Peachpies.is_spell_known
+local raw_UnitPower = UnitPower
+local raw_UnitPowerMax = UnitPowerMax
 local UnitPower = Peachpies.UnitPower
 local UnitPowerMax = Peachpies.UnitPowerMax
 local GetTime = GetTime
@@ -85,6 +87,24 @@ local ARCANE_PRISMATIC_BOLT_PROC_IDS = {
 	[1295923] = true,
 }
 
+local function get_player_mana_pct()
+	if not raw_UnitPower or not raw_UnitPowerMax then
+		return nil
+	end
+	local ok1, mana = pcall(raw_UnitPower, "player", 0)
+	local ok2, max_mana = pcall(raw_UnitPowerMax, "player", 0)
+	if not ok1 or not ok2 then
+		return nil
+	end
+	if Peachpies.is_secret(mana) or Peachpies.is_secret(max_mana) then
+		return nil
+	end
+	if type(mana) ~= "number" or type(max_mana) ~= "number" or max_mana <= 0 then
+		return nil
+	end
+	return mana / max_mana
+end
+
 local ARCANE_COOLDOWN_TIPS = {
 	[365350] = "Arcane Surge: use on cooldown (90s), ideally with 2+ Lustrous Gleam stacks or none, and not right before group Lust/Time Warp. +35% spell damage and huge mana regen for 15s.",
 	[321507] = "Touch of the Magi: use every 45s, ideally right after Arcane Barrage or Prismatic Bolt. Grants 4 Arcane Charges and accumulates damage for 12s.",
@@ -150,7 +170,8 @@ local function show_mage_cooldown_tooltip(owner, spellid)
 		else
 			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, Prismatic Bolt). The grid cannot read them then; watch your HUD manually.", 0.75, 0.75, 0.75, true)
 		end
-		GameTooltip:AddLine("Manual rules: Arcane Barrage at max Arcane Salvo (20 Spellslinger / 25 Sunfury; +5 with 12.2 Season 3 2pc) with 4 Arcane Charges. Arcane Missiles with Clearcasting below 12 (Sunfury) / 15 (Spellslinger) Salvo. Press Prismatic Bolt when it procs (hold to 6+ Cumulative Power if using the 4pc set). Spam Arcane Barrage during Arcane Soul.", 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine("Manual rules: Arcane Barrage at max Arcane Salvo (20 Spellslinger / 25 Sunfury; +5 with 12.2 Season 3 2pc) with 4 Arcane Charges. Arcane Missiles with Clearcasting below 12 (Sunfury) / 15 (Spellslinger) Salvo. Press Prismatic Bolt when it procs (hold to 6+ Cumulative Power if using the 4pc set). Spam Arcane Barrage during Arcane Soul. Do not Barrage at 1 charge unless the target is about to die.", 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine("Mana note: Arcane should rarely run out of mana in a correct rotation. If Blizzard hides primary mana in restricted combat, the grid cannot see low mana; watch your mana bar and use Evocation/Barrage manually only if actually dry.", 0.75, 0.75, 0.75, true)
 		GameTooltip:AddLine("Leveling: Arcane Blast is the filler; use Arcane Orb / Arcane Pulse to regain Arcane Charges, Arcane Missiles on Clearcasting, and Arcane Barrage when out of mana or to finish.", 0.75, 0.75, 0.75, true)
 	end
 	GameTooltip:Show()
@@ -231,14 +252,15 @@ local function choose_arcane_spell(st, aoe)
 		return ARCANE_PRISMATIC_BOLT
 	end
 
-	-- Recover mana with Evocation when it is talented and ready.
-	if st.mana_pct <= 0.10 and st.known_evocation and st.evocation_ready then
+	-- Recover mana with Evocation when it is talented, ready, and mana is readable.
+	if st.mana_pct and st.mana_pct <= 0.10 and st.known_evocation and st.evocation_ready then
 		return ARCANE_EVOCATION
 	end
 
 	-- Out of mana or finishing a low-health target. Require at least one
 	-- Arcane Charge so the grid moves back to Arcane Blast after the reset.
-	if st.known_barrage and st.charges > 0 and (st.mana_pct <= 0.04 or st.target_low) then
+	-- If mana is secret/unreadable, do not treat it as zero.
+	if st.known_barrage and st.charges > 0 and ((st.mana_pct and st.mana_pct <= 0.04) or st.target_low) then
 		return ARCANE_BARRAGE
 	end
 
@@ -392,12 +414,7 @@ local function cofunc(yd)
 				local ice_lance_known = is_spell_known(30455)
 				local flurry_known = is_spell_known(44614)
 				if specialization == 1 then
-					local mana = UnitPower("player", 0)
-					local max_mana = UnitPowerMax("player", 0)
-					local mana_pct = 1
-					if max_mana and max_mana > 0 then
-						mana_pct = mana / max_mana
-					end
+					local mana_pct = get_player_mana_pct()
 					if not max_charges or max_charges <= 0 then
 						max_charges = 4
 					end
