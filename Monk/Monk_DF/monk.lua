@@ -3,6 +3,8 @@ local Peachpies = LibStub("AceAddon-3.0"):GetAddon("Peachpies")
 local unit_range = Peachpies.unit_range
 local Peachpies_GridsSpellMinitoring = Peachpies.GridsSpellMonitoring
 local coyield = coroutine.yield
+local raw_UnitPower = UnitPower
+local raw_UnitPowerMax = UnitPowerMax
 local UnitPower = Peachpies.UnitPower
 local UnitPowerMax = Peachpies.UnitPowerMax
 local UnitCastingInfo = Peachpies.UnitCastingInfo
@@ -104,6 +106,53 @@ local function is_spell_overlayed(spellid)
 	return value
 end
 
+local function read_monk_resource(power_type)
+	if C_Secrets and C_Secrets.ShouldUnitPowerBeSecret then
+		local ok, secret = pcall(C_Secrets.ShouldUnitPowerBeSecret, "player", power_type)
+		if ok and secret then return nil, true, nil end
+	end
+	if not raw_UnitPower then return 0, false, 0 end
+	local ok, value = pcall(raw_UnitPower, "player", power_type)
+	if not ok or Peachpies.is_secret(value) then return nil, true, nil end
+	local max_value = nil
+	if raw_UnitPowerMax then
+		local ok_max, result = pcall(raw_UnitPowerMax, "player", power_type)
+		if ok_max and not Peachpies.is_secret(result) then max_value = result end
+	end
+	return value, false, max_value
+end
+
+local function monk_resources_protected()
+	local chi_secret = false
+	local energy_secret = false
+	if C_Secrets and C_Secrets.ShouldUnitPowerBeSecret then
+		local ok1, secret1 = pcall(C_Secrets.ShouldUnitPowerBeSecret, "player", 12)
+		if ok1 and secret1 then chi_secret = true end
+		local ok2, secret2 = pcall(C_Secrets.ShouldUnitPowerBeSecret, "player", 3)
+		if ok2 and secret2 then energy_secret = true end
+	end
+	if not chi_secret and raw_UnitPower then
+		local ok, value = pcall(raw_UnitPower, "player", 12)
+		if not ok or Peachpies.is_secret(value) then chi_secret = true end
+	end
+	if not energy_secret and raw_UnitPower then
+		local ok, value = pcall(raw_UnitPower, "player", 3)
+		if not ok or Peachpies.is_secret(value) then energy_secret = true end
+	end
+	return chi_secret, energy_secret
+end
+
+local function set_ww_rotation_frames_visible(grids_meta, visible)
+	local buffregions = grids_meta.buffregions or 0
+	local count = (grids_meta.n or 0) - buffregions
+	for i = 1, count do
+		local frame = grids_meta.frames[i]
+		if frame then
+			if visible then frame:Show() else frame:Hide() end
+		end
+	end
+end
+
 local function show_monk_cooldown_tooltip(owner, spellid)
 	local name = Peachpies.GetSpellInfo(spellid)
 	GameTooltip:SetOwner(owner, "ANCHOR_TOP")
@@ -112,6 +161,13 @@ local function show_monk_cooldown_tooltip(owner, spellid)
 	if tip then GameTooltip:AddLine(tip, 1, 0.82, 0, true) end
 	if Peachpies.GetSpecialization() == 3 then
 		GameTooltip:AddLine(" ", 0, 0, 0)
+		local chi_protected, energy_protected = monk_resources_protected()
+		if chi_protected or energy_protected then
+			local missing = {}
+			if chi_protected then missing[#missing + 1] = "Chi" end
+			if energy_protected then missing[#missing + 1] = "Energy" end
+			GameTooltip:AddLine("RESOURCE PROTECTED: Blizzard hides your " .. table.concat(missing, " and ") .. " in this context. Windwalker rotation cannot determine resources, so rotation suggestions are disabled; watch your resource bar and use abilities manually.", 1, 0.2, 0.2, true)
+		end
 		if monk_auras_are_secret() then
 			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat (Combo Breaker, Dance of Chi-Ji, Unbroken Rhythm, Rushing Wind Kick proc, Zenith/Heart of the Jade Serpent). The grid probes proc glow where available; watch your HUD manually.", 1, 0.35, 0.35, true)
 		else
@@ -405,6 +461,14 @@ local function cofunc(yd)
 
 				local faelinestomp_usable = is_spell_known_not_cooldown(388193)
 				if specialization == 3 then
+					local chi_value, chi_protected, chi_max = read_monk_resource(12)
+					local en_value, en_protected, en_max = read_monk_resource(3)
+					local resources_protected = chi_protected or en_protected
+					if resources_protected then
+						set_ww_rotation_frames_visible(grids_meta, false)
+						grids_meta.globalframe:Show()
+					else
+					set_ww_rotation_frames_visible(grids_meta, true)
 					local target_count = enemies_in_range_count(10)
 					local auras_secret = monk_auras_are_secret()
 					local combo_breaker = 0
@@ -446,13 +510,13 @@ local function cofunc(yd)
 							zenith = true
 						end
 					end
-					local max_chi = max_charges or 5
+					local max_chi = chi_max or max_charges or 5
 					if max_chi <= 0 then max_chi = 5 end
-					local cur_chi = charges or 0
+					local cur_chi = chi_value or charges or 0
 					if cur_chi < 0 then cur_chi = 0 elseif cur_chi > max_chi then cur_chi = max_chi end
-					local max_en = max_energy or 100
+					local max_en = en_max or max_energy or 100
 					if max_en <= 0 then max_en = 100 end
-					local cur_en = energy or 0
+					local cur_en = en_value or energy or 0
 					if cur_en < 0 then cur_en = 0 elseif cur_en > max_en then cur_en = max_en end
 					local function known(id)
 						return is_spell_known(id) == true
@@ -506,6 +570,7 @@ local function cofunc(yd)
 					GridsQueueSpells(castspellId,castendTimeMS,aoe_queue,backgrounds,cooldowns,single_target_grids_count,single_target_grids_count+aoe_grids_count-2)
 					Peachpies_GridCenter(grids_profile,target_count,3,10,center_text5,"%d")
 					globalframe:Show()
+					end
 				else
 				if specialization == 1 then
 					local single_rjw_usable = rjw_usable
