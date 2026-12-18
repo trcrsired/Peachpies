@@ -80,7 +80,7 @@ local MONK_WW_TIPS = {
 	[123904] = "Invoke Xuen, the White Tiger: use on cooldown/burst.",
 	[152175] = "Whirling Dragon Punch: use on cooldown when both Fists of Fury and Rising Sun Kick are actually on cooldown.",
 	[392983] = "Strike of the Windlord: use on cooldown / before Zenith expires; costs 2 Chi.",
-	[322109] = "Touch of Death: use whenever it is usable (execute / health threshold).",
+	[322109] = "Touch of Death: cooldown monitor only (not auto-suggested in the rotation because it only works on eligible units); use manually when your target is valid.",
 	[1217413] = "Slicing Winds: use on cooldown (Airborne Rhythm generates Chi).",
 	[122470] = "Touch of Karma: defensive / reflect; use as needed.",
 }
@@ -182,9 +182,6 @@ local function ww_can_cast(st, spell)
 	if spell == WW_RUSHING_WIND_KICK then
 		return st.rushing_wind and st.ready[spell]
 	end
-	if spell == WW_TOUCH_OF_DEATH then
-		return st.ready[spell] and st.tod_usable
-	end
 	if spell == WW_BLACKOUT_KICK then
 		if st.last_spell == WW_BLACKOUT_KICK then return false end
 	end
@@ -197,7 +194,6 @@ end
 
 local function choose_ww_spell(st, aoe)
 	local target_count = st.target_count or 1
-	if ww_can_cast(st, WW_TOUCH_OF_DEATH) then return WW_TOUCH_OF_DEATH end
 	if ww_can_cast(st, WW_ZENITH) then return WW_ZENITH end
 	if ww_can_cast(st, WW_WHIRLING_DRAGON_PUNCH) then return WW_WHIRLING_DRAGON_PUNCH end
 	if ww_can_cast(st, WW_STRIKE_OF_THE_WINDLORD) then return WW_STRIKE_OF_THE_WINDLORD end
@@ -287,9 +283,6 @@ local function apply_ww_prediction(st, spell)
 	elseif spell == WW_SPINNING_CRANE_KICK then
 		if st.dance > 0 then st.dance = st.dance - 1 end
 		st.unbroken = 0
-		st.after_fof = false
-	elseif spell == WW_TOUCH_OF_DEATH then
-		st.ready[spell] = false
 		st.after_fof = false
 	elseif spell == WW_SLICING_WINDS then
 		st.ready[spell] = false
@@ -480,7 +473,6 @@ local function cofunc(yd)
 						rushing_wind = rushing_wind,
 						heart = heart_active,
 						has_obsidian = known(WW_OBSIDIAN_SPIRAL),
-						tod_usable = IsUsableSpell(WW_TOUCH_OF_DEATH) == true,
 						last_spell = castspellId,
 						after_fof = false,
 						stomp_charges = 2,
@@ -489,7 +481,6 @@ local function cofunc(yd)
 							[WW_BLACKOUT_KICK] = known(WW_BLACKOUT_KICK),
 							[WW_RISING_SUN_KICK] = known(WW_RISING_SUN_KICK),
 							[WW_FISTS_OF_FURY] = known(WW_FISTS_OF_FURY),
-							[WW_TOUCH_OF_DEATH] = known(WW_TOUCH_OF_DEATH) or IsSpellKnownOrOverridesKnown(WW_TOUCH_OF_DEATH) == true,
 							[WW_WHIRLING_DRAGON_PUNCH] = known(WW_WHIRLING_DRAGON_PUNCH),
 							[WW_STRIKE_OF_THE_WINDLORD] = known(WW_STRIKE_OF_THE_WINDLORD),
 							[WW_ZENITH] = known(WW_ZENITH),
@@ -503,7 +494,6 @@ local function cofunc(yd)
 							[WW_STRIKE_OF_THE_WINDLORD] = ready(WW_STRIKE_OF_THE_WINDLORD),
 							[WW_ZENITH] = ready(WW_ZENITH),
 							[WW_ZENITH_STOMP] = is_spell_not_cooldown(WW_ZENITH_STOMP) == true,
-							[WW_TOUCH_OF_DEATH] = ready(WW_TOUCH_OF_DEATH),
 							[WW_FISTS_OF_FURY] = ready(WW_FISTS_OF_FURY),
 							[WW_RISING_SUN_KICK] = ready(WW_RISING_SUN_KICK),
 							[WW_RUSHING_WIND_KICK] = is_spell_not_cooldown(WW_RUSHING_WIND_KICK) == true,
