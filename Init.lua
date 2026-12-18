@@ -322,27 +322,39 @@ local C_UnitAuras_GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayer
 
 local function sanitize_spell_aura(aura, fallback_spellid)
 	if not aura or is_secret(aura) then return nil end
-	local name, icon, applications, dispelName, duration, expirationTime, sourceUnit, isStealable, nameplateShowPersonal, spellId, auraInstanceID
+	local raw = {}
+	local value = {}
 	local ok = pcall(function()
-		name = aura.name
-		icon = aura.icon
-		applications = aura.applications
-		dispelName = aura.dispelName
-		duration = aura.duration
-		expirationTime = aura.expirationTime
-		sourceUnit = aura.sourceUnit
-		isStealable = aura.isStealable
-		nameplateShowPersonal = aura.nameplateShowPersonal
-		spellId = aura.spellId
-		auraInstanceID = aura.auraInstanceID
+		raw.name = aura.name
+		raw.icon = aura.icon
+		raw.applications = aura.applications
+		raw.dispelName = aura.dispelName
+		raw.duration = aura.duration
+		raw.expirationTime = aura.expirationTime
+		raw.sourceUnit = aura.sourceUnit
+		raw.isStealable = aura.isStealable
+		raw.nameplateShowPersonal = aura.nameplateShowPersonal
+		raw.spellId = aura.spellId
+		raw.auraInstanceID = aura.auraInstanceID
 	end)
 	if not ok then return nil end
-	if is_secret(name) or is_secret(icon) or is_secret(applications) or is_secret(dispelName)
-		or is_secret(duration) or is_secret(expirationTime) or is_secret(sourceUnit)
-		or is_secret(isStealable) or is_secret(nameplateShowPersonal) or is_secret(spellId) then
-		return nil
+	local function read(key, fallback)
+		local v = raw[key]
+		if is_secret(v) then return fallback, true end
+		if v == nil then return fallback, false end
+		return v, false
 	end
-	if is_secret(auraInstanceID) then auraInstanceID = nil end
+	local name, name_secret = read("name", nil)
+	local icon, icon_secret = read("icon", nil)
+	local spellId, spell_secret = read("spellId", fallback_spellid)
+	local applications = read("applications", 0)
+	local dispelName = read("dispelName", nil)
+	local duration, duration_secret = read("duration", 0)
+	local expirationTime, expiration_secret = read("expirationTime", 0)
+	local sourceUnit = read("sourceUnit", nil)
+	local isStealable = read("isStealable", false)
+	local nameplateShowPersonal = read("nameplateShowPersonal", false)
+	local auraInstanceID = read("auraInstanceID", nil)
 	return {
 		name = name,
 		icon = icon,
@@ -355,21 +367,26 @@ local function sanitize_spell_aura(aura, fallback_spellid)
 		nameplateShowPersonal = nameplateShowPersonal or false,
 		spellId = spellId or fallback_spellid,
 		auraInstanceID = auraInstanceID,
+		timing_secret = duration_secret or expiration_secret,
+		name_secret = name_secret,
+		icon_secret = icon_secret,
 	}
 end
 
 function Peachpies.GetUnitAuraBySpellID(unit, spellid)
 	if not unit or not spellid then return nil end
-	if C_UnitAuras_GetUnitAuraBySpellID then
-		local ok, aura = pcall(C_UnitAuras_GetUnitAuraBySpellID, unit, spellid)
+	local get_unit_aura = (C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID) or C_UnitAuras_GetUnitAuraBySpellID
+	local get_player_aura = (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) or C_UnitAuras_GetPlayerAuraBySpellID
+	if get_unit_aura then
+		local ok, aura = pcall(get_unit_aura, unit, spellid)
 		if not ok then return nil end
-		if not aura and unit == "player" and C_UnitAuras_GetPlayerAuraBySpellID then
-			local ok_player, player_aura = pcall(C_UnitAuras_GetPlayerAuraBySpellID, spellid)
+		if not aura and unit == "player" and get_player_aura then
+			local ok_player, player_aura = pcall(get_player_aura, spellid)
 			if ok_player then aura = player_aura end
 		end
 		return sanitize_spell_aura(aura, spellid)
-	elseif C_UnitAuras_GetPlayerAuraBySpellID and unit == "player" then
-		local ok, aura = pcall(C_UnitAuras_GetPlayerAuraBySpellID, spellid)
+	elseif get_player_aura and unit == "player" then
+		local ok, aura = pcall(get_player_aura, spellid)
 		if not ok then return nil end
 		return sanitize_spell_aura(aura, spellid)
 	end
@@ -415,7 +432,9 @@ function Peachpies.GetGroupUnits(tb)
 		if n <= 0 and GetNumRaidMembers then n = GetNumRaidMembers() or 0 end
 		for i=1,n do
 			local unit = "raid"..i
-			if UnitExists(unit) then
+			local exists = UnitExists(unit)
+			if is_secret(exists) then exists = true end
+			if exists then
 				tb[#tb+1] = unit
 			end
 		end
@@ -423,7 +442,9 @@ function Peachpies.GetGroupUnits(tb)
 		tb[#tb+1] = "player"
 		for i=1,4 do
 			local unit = "party"..i
-			if UnitExists(unit) then
+			local exists = UnitExists(unit)
+			if is_secret(exists) then exists = true end
+			if exists then
 				tb[#tb+1] = unit
 			end
 		end

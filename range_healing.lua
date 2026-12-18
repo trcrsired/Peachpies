@@ -10,7 +10,7 @@ local GetSpellBonusHealing = Peachpies.GetSpellBonusHealing
 local GetCritChance = Peachpies.GetCritChance
 local UnitIsDeadOrGhost = Peachpies.UnitIsDeadOrGhost
 local player_in_pvp = Peachpies.player_in_pvp
-local UnitIsVisible = Peachpies.UnitIsVisible
+local raw_UnitIsVisible = UnitIsVisible
 local raw_UnitHealth = UnitHealth
 local raw_UnitHealthMax = UnitHealthMax
 local raw_UnitGetTotalHealAbsorbs = UnitGetTotalHealAbsorbs
@@ -37,6 +37,13 @@ local math_huge = math.huge
 local UnitGUID = UnitGUID
 
 local temp_tb = {}
+
+local function is_unit_visible(u)
+	if not raw_UnitIsVisible then return true end
+	local value = raw_UnitIsVisible(u)
+	if is_secret(value) then return true end
+	return value
+end
 
 -- Expected effective healing of one cast on a target with the given missing
 -- health, accounting for crit chance and crit healing multiplier.
@@ -225,28 +232,32 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 			break
 		end
 		i = i + 1
-		if u and not UnitIsDeadOrGhost(u) and (UnitIsFriend(u,"player")) then
+		if u and not UnitIsDeadOrGhost(u) then
 			local this_has_buff = true
 			if with_buff then
 				this_has_buff = false
 				local aura = GetUnitAuraBySpellID(u, with_buff)
 				if aura then
-					local duration, expirationTime = aura.duration, aura.expirationTime
-					if pbuff then
-						if duration == 0 then
-							this_has_buff = true
-						end
+					if aura.timing_secret then
+						this_has_buff = true
 					else
-						local start_timestamp = expirationTime - duration
-						if timestamp < expirationTime and start_timestamp <= timestamp then
-							this_has_buff = true
-							if expirationTime < first_disappear then
-								first_disappear = expirationTime
-								first_disappear_expiration = expirationTime
+						local duration, expirationTime = aura.duration, aura.expirationTime
+						if pbuff then
+							if duration == 0 then
+								this_has_buff = true
 							end
-							if maximum_expiration < start_timestamp then
-								maximum_expiration = start_timestamp
-								--effective_duration = duration
+						else
+							local start_timestamp = expirationTime - duration
+							if timestamp < expirationTime and start_timestamp <= timestamp then
+								this_has_buff = true
+								if expirationTime < first_disappear then
+									first_disappear = expirationTime
+									first_disappear_expiration = expirationTime
+								end
+								if maximum_expiration < start_timestamp then
+									maximum_expiration = start_timestamp
+									--effective_duration = duration
+								end
 							end
 						end
 					end
@@ -263,7 +274,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 						is_visible = true
 					end
 				else
-					is_visible = UnitIsVisible(u)
+					is_visible = is_unit_visible(u)
 					is_applying = is_visible
 				end
 			end
