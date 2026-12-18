@@ -184,6 +184,54 @@ function Peachpies.GetSpellCharges(spellIdentifier)
 	return currentCharges or 0, maxCharges or 0, cooldownStartTime or 0, cooldownDuration or 0, chargeModRate or 0
 end
 
+local function get_spell_charge_usable_safe(spellid)
+	if not C_Spell_GetSpellCharges then
+		return nil
+	end
+	local ok, info = pcall(C_Spell_GetSpellCharges, spellid)
+	if not ok or not info then
+		return nil
+	end
+	local ok_max, maxCharges = pcall(function() return info.maxCharges end)
+	if not ok_max or is_secret(maxCharges) or type(maxCharges) ~= "number" or maxCharges <= 0 then
+		return nil
+	end
+	local ok_current, currentCharges = pcall(function() return info.currentCharges end)
+	if ok_current and not is_secret(currentCharges) and type(currentCharges) == "number" then
+		return currentCharges > 0
+	end
+	local ok_active, active = pcall(function() return info.isActive end)
+	if ok_active and not is_secret(active) and type(active) == "boolean" then
+		-- isActive is NeverSecret. False means at maximum charges; true means
+		-- charging. For a single-charge spell true means zero charges. For
+		-- multi-charge spells be conservative when currentCharges is hidden.
+		return not active
+	end
+	return nil
+end
+
+local function get_spell_cooldown_active_safe(spellid)
+	if not C_Spell_GetSpellCooldown then
+		return nil
+	end
+	local ok, info = pcall(C_Spell_GetSpellCooldown, spellid)
+	if not ok or not info then
+		return nil
+	end
+	local ok_active, active = pcall(function() return info.isActive end)
+	if not ok_active or is_secret(active) or type(active) ~= "boolean" then
+		return nil
+	end
+	if not active then
+		return false
+	end
+	local ok_gcd, onGCD = pcall(function() return info.isOnGCD end)
+	if ok_gcd and not is_secret(onGCD) and onGCD == true then
+		return false
+	end
+	return true
+end
+
 local C_UnitAuras_GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
 local legacy_UnitAura = UnitAura
 local C_Secrets_ShouldAurasBeSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret
@@ -666,15 +714,20 @@ local function spell_charge_usable(spellid)
 	if maxCharges and maxCharges > 0 then
 		return currentCharges > 0
 	end
+	return get_spell_charge_usable_safe(spellid)
 end
 
-local function is_spell_not_cooldown(spellid)
-	if cooldowns_are_secret(spellid) then
-		return false
-	end
+local function spell_core_ready(spellid)
 	local charge_usable = spell_charge_usable(spellid)
 	if charge_usable ~= nil then
 		return charge_usable
+	end
+	if cooldowns_are_secret(spellid) then
+		local active = get_spell_cooldown_active_safe(spellid)
+		if active ~= nil then
+			return not active
+		end
+		return false
 	end
 	local start, duration, enabled, modRate = GetSpellCooldown(spellid)
 
@@ -683,6 +736,10 @@ local function is_spell_not_cooldown(spellid)
 		return true
 	end
 	return false
+end
+
+local function is_spell_not_cooldown(spellid)
+	return spell_core_ready(spellid)
 end
 
 Peachpies.is_spell_not_cooldown = is_spell_not_cooldown
@@ -705,20 +762,7 @@ local function is_spell_known_not_cooldown(spellid)
 	if not is_spell_known(spellid) then
 		return nil
 	end
-	if cooldowns_are_secret(spellid) then
-		return false
-	end
-	local charge_usable = spell_charge_usable(spellid)
-	if charge_usable ~= nil then
-		return charge_usable
-	end
-	local start, duration, enabled, modRate = GetSpellCooldown(spellid)
-
-	local _, gcd_duration = GetSpellCooldown(61304)
-	if duration == gcd_duration or duration == 0 then
-		return true
-	end
-	return false
+	return spell_core_ready(spellid)
 end
 
 Peachpies.is_spell_known_not_cooldown = is_spell_known_not_cooldown

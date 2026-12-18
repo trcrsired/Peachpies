@@ -162,13 +162,13 @@ local function show_mage_cooldown_tooltip(owner, spellid)
 	end
 	if Peachpies.GetSpecialization() == 1 then
 		if spell_cooldown_is_secret(spellid) then
-			GameTooltip:AddLine("Blizzard is hiding this cooldown in combat. The rotation grid cannot read it and treats it as unavailable while restricted; track it manually.", 1, 0.35, 0.35, true)
+			GameTooltip:AddLine("Blizzard hides this cooldown's remaining time/charges in combat. The grid can still read ready vs on-cooldown protected flags, but exact timers/charges are hidden; track the sweep/timer manually.", 1, 0.35, 0.35, true)
 		end
 		GameTooltip:AddLine(" ", 0, 0, 0)
 		if auras_are_secret() then
-			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat, so the grid cannot read Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, or the Prismatic Bolt proc.", 1, 0.35, 0.35, true)
+			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat. Arcane Salvo is estimated from your successful casts (shown as ~N; watch the real buff because procs and tier bonuses can drift it). Clearcasting, Arcane Soul, Cumulative Power and the Prismatic Bolt proc cannot be detected; watch your HUD manually.", 1, 0.35, 0.35, true)
 		else
-			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, Prismatic Bolt). The grid cannot read them then; watch your HUD manually.", 0.75, 0.75, 0.75, true)
+			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, Prismatic Bolt). The grid estimates Arcane Salvo from casts then and cannot read the others; watch your HUD manually.", 0.75, 0.75, 0.75, true)
 		end
 		GameTooltip:AddLine("Manual rules: Arcane Barrage at max Arcane Salvo (20 Spellslinger / 25 Sunfury; +5 with 12.2 Season 3 2pc) with 4 Arcane Charges. Arcane Missiles with Clearcasting below 12 (Sunfury) / 15 (Spellslinger) Salvo. Press Prismatic Bolt when it procs (hold to 6+ Cumulative Power if using the 4pc set). Spam Arcane Barrage during Arcane Soul. Do not Barrage at 1 charge unless the target is about to die.", 0.75, 0.75, 0.75, true)
 		GameTooltip:AddLine("Mana note: Arcane should rarely run out of mana in a correct rotation. If Blizzard hides primary mana in restricted combat, the grid cannot see low mana; watch your mana bar and use Evocation/Barrage manually only if actually dry.", 0.75, 0.75, 0.75, true)
@@ -233,7 +233,7 @@ local function choose_arcane_spell(st, aoe)
 	-- Arcane Barrage at 4 charges and max/acceptable Arcane Salvo.
 	if st.known_barrage and st.charges >= st.max_charges and st.max_charges > 0 then
 		local should_barrage = false
-		if st.salvo_talent and st.salvo_readable then
+		if st.salvo_talent and (st.salvo_readable or st.salvo_estimated) then
 			if st.salvo >= st.max_salvo then
 				should_barrage = true
 			elseif aoe and st.salvo >= 12 and (st.clearcasting > 0 or st.orb_ready or st.pulse_ready) then
@@ -365,6 +365,81 @@ end
 
 local is_spell_known_not_cooldown = Peachpies.is_spell_known_not_cooldown
 
+local fallback_salvo = 0
+local last_missiles_time = 0
+
+local function add_fallback_salvo(amount, max_salvo)
+	if not amount or amount <= 0 then
+		return
+	end
+	fallback_salvo = math_min(max_salvo, math_max(0, fallback_salvo + amount))
+end
+
+local function arcane_cast_tracker_on_event(self, event, unit, castGUID, spellID)
+	if event == "PLAYER_REGEN_ENABLED" then
+		fallback_salvo = 0
+		return
+	end
+	if Peachpies.is_secret(unit) or Peachpies.is_secret(spellID) then
+		return
+	end
+	if unit ~= "player" or type(spellID) ~= "number" then
+		return
+	end
+	if Peachpies.GetSpecialization() ~= 1 then
+		return
+	end
+	local max_salvo = 20 + (is_spell_known(1260616) and 5 or 0)
+	local expanded_mind = is_spell_known(1243557)
+	if event == "UNIT_SPELLCAST_CHANNEL_START" then
+		if spellID ~= ARCANE_MISSILES then
+			return
+		end
+		local now = GetTime()
+		if now - last_missiles_time < 0.25 then
+			return
+		end
+		last_missiles_time = now
+		-- Five Missiles waves; Focused Crystal / tier bonuses can add more.
+		add_fallback_salvo(5, max_salvo)
+		return
+	end
+	if spellID == ARCANE_MISSILES then
+		return
+	end
+	if spellID == ARCANE_BARRAGE then
+		fallback_salvo = 0
+		return
+	end
+	local targets = enemies_in_range_count(10)
+	if not targets or targets < 1 then
+		targets = 1
+	end
+	if spellID == ARCANE_BLAST then
+		if expanded_mind then
+			add_fallback_salvo(2, max_salvo)
+		end
+	elseif spellID == ARCANE_ORB then
+		if expanded_mind then
+			add_fallback_salvo(is_12_2_version() and math_min(3, targets) or 1, max_salvo)
+		end
+	elseif spellID == ARCANE_PULSE then
+		if expanded_mind then
+			add_fallback_salvo(is_12_2_version() and math_min(5, targets) or 2, max_salvo)
+		end
+	elseif spellID == ARCANE_PRISMATIC_BOLT then
+		if expanded_mind then
+			add_fallback_salvo(4, max_salvo)
+		end
+	end
+end
+
+local cast_tracker = CreateFrame("Frame")
+cast_tracker:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+cast_tracker:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+cast_tracker:RegisterEvent("PLAYER_REGEN_ENABLED")
+cast_tracker:SetScript("OnEvent", arcane_cast_tracker_on_event)
+
 local function cofunc(yd)
 	local monitor_spells
 	local single_target_grids_count = 5
@@ -450,7 +525,12 @@ local function cofunc(yd)
 							end
 						end
 					end
-					local salvo_talent = salvo_aura_seen or is_spell_known(384452)
+					if auras_secret then
+						arcane_salvo_stacks = fallback_salvo
+					else
+						fallback_salvo = arcane_salvo_stacks
+					end
+					local salvo_talent = salvo_aura_seen or is_spell_known(384452) or is_spell_known(1243557) or is_spell_known(1260616)
 					local has_spellfire_salvo = is_spell_known(1260616)
 					local has_sunfury = has_spellfire_salvo or is_spell_known(448601) or is_spell_known(449619)
 					local max_arcane_salvo = 20 + (has_spellfire_salvo and 5 or 0)
@@ -471,6 +551,7 @@ local function cofunc(yd)
 						max_salvo = max_arcane_salvo,
 						salvo_talent = salvo_talent,
 						salvo_readable = not auras_secret,
+						salvo_estimated = auras_secret,
 						auras_secret = auras_secret,
 						clearcasting = clearcasting_stacks,
 						arcane_soul = arcane_soul_active,
@@ -497,8 +578,7 @@ local function cofunc(yd)
 					local aoe_queue = build_arcane_queue(base_state, true, aoe_grids_count)
 					if salvo_talent then
 						if auras_secret then
-							bottom_text1:SetTextColor(grids_profile.HighColorR, grids_profile.HighColorG, grids_profile.HighColorB, grids_profile.HighColorA)
-							bottom_text1:SetText("?")
+							Peachpies_GridCenter(grids_profile, arcane_salvo_stacks, 12, max_arcane_salvo, bottom_text1, "~%d")
 							bottom_text1:Show()
 						elseif arcane_salvo_stacks > 0 then
 							Peachpies_GridCenter(grids_profile, arcane_salvo_stacks, 12, max_arcane_salvo, bottom_text1, "%d")
