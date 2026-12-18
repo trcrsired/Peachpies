@@ -98,7 +98,7 @@ function Peachpies_Options.GenerateB(key,name,b)
 		local desc_str
 		if k == "default" then
 			name_str = DAMAGER
-			desc_str = L.default_desc_str
+			desc_str = rawget(L, "default_desc_str") or "Default settings"
 		else
 			local nameinfo = v.nameinfo
 			local spellid = nameinfo.spellid
@@ -106,11 +106,11 @@ function Peachpies_Options.GenerateB(key,name,b)
 			if name_str == nil and spellid then
 				name_str = Peachpies.GetSpellInfo(spellid)
 			elseif nameinfo.name_use_acelocale3 and name_str then
-				name_str = L[name_str]
+				name_str = rawget(L, name_str) or name_str
 			end
 			desc_str = nameinfo.desc
 			if nameinfo.desc_use_acelocale3 and desc_str then
-				desc_str = L[desc_str]
+				desc_str = rawget(L, desc_str) or desc_str
 			end
 		end
 		if name_str then
