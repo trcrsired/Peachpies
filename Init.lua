@@ -320,10 +320,32 @@ end
 local C_UnitAuras_GetUnitAuraBySpellID = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
 local C_UnitAuras_GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
 
+local function spell_aura_presence(fallback_spellid)
+	-- The API returned a truthy aura but its contents are secret/unreadable.
+	-- Existence itself is still sufficient for counting tracked auras.
+	return {
+		present = true,
+		name = nil,
+		icon = nil,
+		applications = 0,
+		dispelName = nil,
+		duration = 0,
+		expirationTime = 0,
+		sourceUnit = nil,
+		isStealable = false,
+		nameplateShowPersonal = false,
+		spellId = fallback_spellid,
+		auraInstanceID = nil,
+		timing_secret = true,
+		name_secret = true,
+		icon_secret = true,
+	}
+end
+
 local function sanitize_spell_aura(aura, fallback_spellid)
-	if not aura or is_secret(aura) then return nil end
+	if not aura then return nil end
+	if is_secret(aura) then return spell_aura_presence(fallback_spellid) end
 	local raw = {}
-	local value = {}
 	local ok = pcall(function()
 		raw.name = aura.name
 		raw.icon = aura.icon
@@ -337,7 +359,7 @@ local function sanitize_spell_aura(aura, fallback_spellid)
 		raw.spellId = aura.spellId
 		raw.auraInstanceID = aura.auraInstanceID
 	end)
-	if not ok then return nil end
+	if not ok then return spell_aura_presence(fallback_spellid) end
 	local function read(key, fallback)
 		local v = raw[key]
 		if is_secret(v) then return fallback, true end
@@ -356,6 +378,7 @@ local function sanitize_spell_aura(aura, fallback_spellid)
 	local nameplateShowPersonal = read("nameplateShowPersonal", false)
 	local auraInstanceID = read("auraInstanceID", nil)
 	return {
+		present = true,
 		name = name,
 		icon = icon,
 		applications = applications or 0,
