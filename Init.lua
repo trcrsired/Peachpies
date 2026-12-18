@@ -245,6 +245,43 @@ local function get_spell_cooldown_active_safe(spellid)
 	return true
 end
 
+local C_ActionBar_FindSpellActionButtons = C_ActionBar and C_ActionBar.FindSpellActionButtons
+local C_ActionBar_GetActionCooldown = C_ActionBar and C_ActionBar.GetActionCooldown
+
+local function get_action_bar_cooldown_active_safe(spellid)
+	if not C_ActionBar_FindSpellActionButtons or not C_ActionBar_GetActionCooldown then
+		return nil
+	end
+	local ok, slots = pcall(C_ActionBar_FindSpellActionButtons, spellid)
+	if not ok or type(slots) ~= "table" then
+		return nil
+	end
+	local ok_len, count = pcall(function() return #slots end)
+	if not ok_len or is_secret(count) or type(count) ~= "number" or count <= 0 or count > 20 then
+		return nil
+	end
+	for i = 1, count do
+		local ok_slot, slot = pcall(function() return slots[i] end)
+		if ok_slot and not is_secret(slot) and type(slot) == "number" then
+			local ok_info, info = pcall(C_ActionBar_GetActionCooldown, slot)
+			if ok_info and info then
+				local ok_active, active = pcall(function() return info.isActive end)
+				if ok_active and not is_secret(active) and type(active) == "boolean" then
+					if not active then
+						return false
+					end
+					local ok_gcd, onGCD = pcall(function() return info.isOnGCD end)
+					if ok_gcd and not is_secret(onGCD) and onGCD == true then
+						return false
+					end
+					return true
+				end
+			end
+		end
+	end
+	return nil
+end
+
 local C_UnitAuras_GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
 local legacy_UnitAura = UnitAura
 local C_Secrets_ShouldAurasBeSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret
@@ -740,8 +777,16 @@ local function spell_readiness_state(spellid, require_known)
 		return charge_usable
 	end
 	if known_charge_spells[spellid] then
-		-- Charge-based spell with unreadable/ambiguous charge state: unknown,
-		-- not "ready" via a regular cooldown query.
+		-- Charge-based spell with unreadable/ambiguous charge count: use the
+		-- regular cooldown NeverSecret flags, then the action bar as fallback.
+		local active = get_spell_cooldown_active_safe(spellid)
+		if active ~= nil then
+			return not active
+		end
+		active = get_action_bar_cooldown_active_safe(spellid)
+		if active ~= nil then
+			return not active
+		end
 		return nil
 	end
 	if cooldowns_are_secret(spellid) then
