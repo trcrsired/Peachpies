@@ -119,6 +119,14 @@ function Peachpies.GetSpellCooldown(spellIdentifier)
 	if is_secret(startTime) or is_secret(duration) or is_secret(isEnabled) or is_secret(modRate) then
 		return 0, 0, false, 0
 	end
+	-- Charge-based abilities (e.g. Arcane Orb) expose their recharge through
+	-- C_Spell.GetSpellCharges; C_Spell.GetSpellCooldown may report 0/GCD while
+	-- a charge is still recharging. Surface the active recharge as the cooldown.
+	local chargeCurrent, chargeMax, chargeStart, chargeDuration, chargeModRate = Peachpies.GetSpellCharges(spellIdentifier)
+	if chargeMax and chargeMax > 0 and chargeCurrent and chargeCurrent < chargeMax
+		and chargeStart and chargeDuration and chargeDuration > 0 and chargeStart > 0 then
+		return chargeStart, chargeDuration, true, chargeModRate or 0
+	end
 	return startTime or 0, duration or 0, isEnabled, modRate or 0
 end
 
