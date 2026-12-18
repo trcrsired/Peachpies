@@ -184,6 +184,8 @@ function Peachpies.GetSpellCharges(spellIdentifier)
 	return currentCharges or 0, maxCharges or 0, cooldownStartTime or 0, cooldownDuration or 0, chargeModRate or 0
 end
 
+local known_charge_spells = {}
+
 local function get_spell_charge_usable_safe(spellid)
 	if not C_Spell_GetSpellCharges then
 		return nil
@@ -192,9 +194,14 @@ local function get_spell_charge_usable_safe(spellid)
 	if not ok or not info then
 		return nil
 	end
+	-- A non-nil result proves this spell is charge-based. Never fall back to
+	-- GetSpellCooldown for it: regular cooldown queries can report "ready"
+	-- while the charge is still recharging. Default to not usable if the
+	-- charge fields are hidden or unreadable.
+	known_charge_spells[spellid] = true
 	local ok_max, maxCharges = pcall(function() return info.maxCharges end)
 	if not ok_max or is_secret(maxCharges) or type(maxCharges) ~= "number" or maxCharges <= 0 then
-		return nil
+		return false
 	end
 	local ok_current, currentCharges = pcall(function() return info.currentCharges end)
 	if ok_current and not is_secret(currentCharges) and type(currentCharges) == "number" then
@@ -207,7 +214,7 @@ local function get_spell_charge_usable_safe(spellid)
 		-- multi-charge spells be conservative when currentCharges is hidden.
 		return not active
 	end
-	return nil
+	return false
 end
 
 local function get_spell_cooldown_active_safe(spellid)
@@ -712,6 +719,7 @@ local GetSpellCooldown = Peachpies.GetSpellCooldown
 local function spell_charge_usable(spellid)
 	local currentCharges, maxCharges = Peachpies.GetSpellCharges(spellid)
 	if maxCharges and maxCharges > 0 then
+		known_charge_spells[spellid] = true
 		return currentCharges > 0
 	end
 	return get_spell_charge_usable_safe(spellid)
@@ -723,6 +731,9 @@ local function spell_core_ready(spellid)
 		return charge_usable
 	end
 	if cooldowns_are_secret(spellid) then
+		if known_charge_spells[spellid] then
+			return false
+		end
 		local active = get_spell_cooldown_active_safe(spellid)
 		if active ~= nil then
 			return not active
