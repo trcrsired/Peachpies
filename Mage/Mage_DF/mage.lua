@@ -177,12 +177,12 @@ local function show_mage_cooldown_tooltip(owner, spellid)
 		end
 		GameTooltip:AddLine(" ", 0, 0, 0)
 		if auras_are_secret() then
-			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat. The grid estimates Arcane Salvo (~N), mana, Orb charge recharge, Arcane Soul timing and guaranteed Clearcasting from your cast history, and probes proc glow where available. Watch the real buffs/HUD if anything drifts.", 1, 0.35, 0.35, true)
+			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat. The grid uses direct readable flags and proc-glow probes where available. Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power and Prismatic Bolt cannot be read reliably; watch your HUD manually.", 1, 0.35, 0.35, true)
 		else
-			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, Prismatic Bolt). The grid estimates Arcane Salvo, mana, Orb recharge and Arcane Soul timing from cast history then; watch your HUD manually.", 0.75, 0.75, 0.75, true)
+			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, Prismatic Bolt). The grid cannot read them then; watch your HUD manually.", 0.75, 0.75, 0.75, true)
 		end
 		GameTooltip:AddLine("Manual rules: Arcane Barrage at max Arcane Salvo (20 Spellslinger / 25 Sunfury; +5 with 12.2 Season 3 2pc) with 4 Arcane Charges. Arcane Missiles with Clearcasting below 12 (Sunfury) / 15 (Spellslinger) Salvo. Press Prismatic Bolt when it procs (hold to 6+ Cumulative Power if using the 4pc set). Spam Arcane Barrage during Arcane Soul. Do not Barrage at 1 charge unless the target is about to die.", 0.75, 0.75, 0.75, true)
-		GameTooltip:AddLine("Mana note: Arcane should rarely run out of mana in a correct rotation. When mana is hidden, the grid estimates it from cast costs and regen; watch your mana bar and use Evocation/Barrage manually only if actually dry.", 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine("Mana note: Arcane should rarely run out of mana in a correct rotation. When primary mana is hidden in restricted combat, the grid cannot see low mana; watch your mana bar and use Evocation/Barrage manually only if actually dry.", 0.75, 0.75, 0.75, true)
 		GameTooltip:AddLine("Leveling: Arcane Blast is the filler; use Arcane Orb / Arcane Pulse to regain Arcane Charges, Arcane Missiles on Clearcasting, and Arcane Barrage when out of mana or to finish.", 0.75, 0.75, 0.75, true)
 	end
 	GameTooltip:Show()
@@ -244,7 +244,7 @@ local function choose_arcane_spell(st, aoe)
 	-- Arcane Barrage at 4 charges and max/acceptable Arcane Salvo.
 	if st.known_barrage and st.charges >= st.max_charges and st.max_charges > 0 then
 		local should_barrage = false
-		if st.salvo_talent and (st.salvo_readable or st.salvo_estimated) then
+		if st.salvo_talent and st.salvo_readable then
 			if st.salvo >= st.max_salvo then
 				should_barrage = true
 			elseif aoe and st.salvo >= 12 and (st.clearcasting > 0 or st.orb_ready or st.pulse_ready) then
@@ -376,290 +376,6 @@ end
 
 local is_spell_known_not_cooldown = Peachpies.is_spell_known_not_cooldown
 
-local fallback_salvo = 0
-local last_missiles_time = 0
-local fallback_clearcasting_expiries = {}
-local fallback_orb_charges = nil
-local fallback_orb_max = 1
-local fallback_orb_next = nil
-local fallback_pulse_ready_at = 0
-local fallback_mana_pct = 1
-local last_mana_update = 0
-local fallback_surge_time = nil
-local fallback_soul_start = 0
-local fallback_soul_end = 0
-local fallback_pet_seen = false
-local fallback_evocation_end = 0
-
-local function add_fallback_salvo(amount, max_salvo)
-	if not amount or amount <= 0 then
-		return
-	end
-	fallback_salvo = math_min(max_salvo, math_max(0, fallback_salvo + amount))
-end
-
-local function prune_fallback_clearcasting(now)
-	for i = #fallback_clearcasting_expiries, 1, -1 do
-		if fallback_clearcasting_expiries[i] <= now then
-			table.remove(fallback_clearcasting_expiries, i)
-		end
-	end
-	return #fallback_clearcasting_expiries
-end
-
-local function get_fallback_clearcasting(now)
-	return prune_fallback_clearcasting(now)
-end
-
-local function add_fallback_clearcasting(now, count)
-	prune_fallback_clearcasting(now)
-	count = count or 1
-	for i = 1, count do
-		if #fallback_clearcasting_expiries < 3 then
-			fallback_clearcasting_expiries[#fallback_clearcasting_expiries + 1] = now + 15
-		end
-	end
-end
-
-local function consume_fallback_clearcasting(now)
-	prune_fallback_clearcasting(now)
-	if #fallback_clearcasting_expiries > 0 then
-		table.remove(fallback_clearcasting_expiries, 1)
-	end
-end
-
-local function update_fallback_orb(now)
-	if not fallback_orb_charges then
-		return
-	end
-	while fallback_orb_charges < fallback_orb_max and fallback_orb_next and now >= fallback_orb_next do
-		fallback_orb_charges = fallback_orb_charges + 1
-		if fallback_orb_charges < fallback_orb_max then
-			fallback_orb_next = fallback_orb_next + 20
-		else
-			fallback_orb_next = nil
-		end
-	end
-end
-
-local function sync_fallback_orb(now)
-	local cur, maxc, start, dur = Peachpies.GetSpellCharges(ARCANE_ORB)
-	if maxc and maxc > 0 then
-		fallback_orb_max = maxc
-		fallback_orb_charges = cur
-		if cur < maxc and start and dur and start > 0 and dur > 0 then
-			fallback_orb_next = start + dur
-		else
-			fallback_orb_next = nil
-		end
-		return
-	end
-	if C_Spell and C_Spell.GetSpellCharges then
-		local ok, info = pcall(C_Spell.GetSpellCharges, ARCANE_ORB)
-		if ok and info then
-			local okmax, max_charges = pcall(function() return info.maxCharges end)
-			if okmax and not Peachpies.is_secret(max_charges) and type(max_charges) == "number" and max_charges > 0 then
-				fallback_orb_max = max_charges
-			end
-			local okactive, active = pcall(function() return info.isActive end)
-			if okactive and not Peachpies.is_secret(active) and type(active) == "boolean" then
-				if not active then
-					fallback_orb_charges = fallback_orb_max
-					fallback_orb_next = nil
-				elseif fallback_orb_charges == nil then
-					fallback_orb_charges = 0
-				end
-			end
-		end
-	end
-end
-
-local function cast_fallback_orb(now)
-	update_fallback_orb(now)
-	if fallback_orb_charges == nil then
-		fallback_orb_max = is_spell_known(384651) and 2 or 1
-		fallback_orb_charges = fallback_orb_max
-	end
-	if fallback_orb_charges > 0 then
-		fallback_orb_charges = fallback_orb_charges - 1
-		if not fallback_orb_next then
-			fallback_orb_next = now + 20
-		end
-	end
-end
-
-local function update_fallback_soul(now)
-	if not fallback_surge_time then
-		return
-	end
-	if now > fallback_surge_time + 30 then
-		fallback_surge_time = nil
-		fallback_pet_seen = false
-		return
-	end
-	local pet_exists = UnitExists and UnitExists("pet")
-	if pet_exists then
-		fallback_pet_seen = true
-	elseif fallback_pet_seen then
-		fallback_pet_seen = false
-		fallback_soul_start = now
-		fallback_soul_end = now + 4
-	end
-end
-
-local function in_fallback_soul(now)
-	return fallback_soul_start > 0 and now >= fallback_soul_start and now <= fallback_soul_end
-end
-
-local function update_mana_estimate(now)
-	if last_mana_update == 0 or now < last_mana_update then
-		last_mana_update = now
-		return
-	end
-	local dt = now - last_mana_update
-	if dt <= 0 then
-		return
-	end
-	if dt > 2 then
-		dt = 2
-	end
-	local rate = 0.004
-	if fallback_surge_time and now <= fallback_surge_time + 15 then
-		rate = rate + 0.07
-	end
-	if now < fallback_evocation_end then
-		rate = rate + 0.35
-	end
-	fallback_mana_pct = math_min(1, math_max(0, fallback_mana_pct + rate * dt))
-	last_mana_update = now
-end
-
-local function use_mana_estimate(now, cost)
-	update_mana_estimate(now)
-	fallback_mana_pct = math_max(0, fallback_mana_pct - cost)
-end
-
-local function reset_arcane_estimates(now)
-	fallback_salvo = 0
-	fallback_clearcasting_expiries = {}
-	fallback_surge_time = nil
-	fallback_soul_start = 0
-	fallback_soul_end = 0
-	fallback_pet_seen = false
-	fallback_evocation_end = 0
-	fallback_mana_pct = 1
-	last_mana_update = now
-end
-
-local function arcane_cast_tracker_on_event(self, event, unit, castGUID, spellID)
-	local now = GetTime()
-	if event == "PLAYER_REGEN_ENABLED" then
-		reset_arcane_estimates(now)
-		return
-	end
-	if Peachpies.is_secret(unit) or Peachpies.is_secret(spellID) then
-		return
-	end
-	if unit ~= "player" or type(spellID) ~= "number" then
-		return
-	end
-	if Peachpies.GetSpecialization() ~= 1 then
-		return
-	end
-	if event == "UNIT_SPELLCAST_CHANNEL_STOP" then
-		if spellID == ARCANE_EVOCATION then
-			update_mana_estimate(now)
-			fallback_evocation_end = math_min(fallback_evocation_end, now)
-		end
-		return
-	end
-	if event == "UNIT_SPELLCAST_CHANNEL_START" then
-		if spellID == ARCANE_MISSILES then
-			if now - last_missiles_time < 0.25 then
-				return
-			end
-			last_missiles_time = now
-			consume_fallback_clearcasting(now)
-			local max_salvo = 20 + (is_spell_known(1260616) and 5 or 0)
-			add_fallback_salvo(5, max_salvo)
-		elseif spellID == ARCANE_EVOCATION then
-			update_mana_estimate(now)
-			fallback_evocation_end = now + 3
-		end
-		return
-	end
-	local max_salvo = 20 + (is_spell_known(1260616) and 5 or 0)
-	local expanded_mind = is_spell_known(1243557)
-	local targets = enemies_in_range_count(10)
-	if not targets or targets < 1 then
-		targets = 1
-	end
-	if spellID == ARCANE_MISSILES then
-		return
-	elseif spellID == ARCANE_BARRAGE then
-		local in_soul = in_fallback_soul(now) or is_spell_overlayed(ARCANE_BARRAGE) or is_spell_overlayed(451038) or is_spell_overlayed(1223522)
-		if in_soul then
-			add_fallback_salvo(5, max_salvo)
-			add_fallback_clearcasting(now, 1)
-		else
-			fallback_salvo = 0
-		end
-		use_mana_estimate(now, 0.01)
-	elseif spellID == ARCANE_SURGE then
-		update_mana_estimate(now)
-		fallback_mana_pct = 0
-		last_mana_update = now
-		fallback_surge_time = now
-		fallback_soul_start = now + 15
-		fallback_soul_end = now + 19
-		fallback_pet_seen = false
-		add_fallback_clearcasting(now, 1)
-	elseif spellID == ARCANE_TOUCH_OF_MAGI then
-		if is_spell_known(1243507) then
-			add_fallback_clearcasting(now, 1)
-		end
-	elseif spellID == ARCANE_BLAST then
-		if expanded_mind then
-			add_fallback_salvo(2, max_salvo)
-		end
-		local ch = 0
-		if UnitPower then
-			local value = UnitPower("player", 16)
-			if type(value) == "number" then
-				ch = math_max(0, math_min(4, value))
-			end
-		end
-		use_mana_estimate(now, 0.012 + 0.006 * ch)
-	elseif spellID == ARCANE_ORB then
-		if expanded_mind then
-			add_fallback_salvo(is_12_2_version() and math_min(3, targets) or 1, max_salvo)
-		end
-		cast_fallback_orb(now)
-		use_mana_estimate(now, 0.01)
-	elseif spellID == ARCANE_PULSE then
-		if expanded_mind then
-			add_fallback_salvo(is_12_2_version() and math_min(5, targets) or 2, max_salvo)
-		end
-		update_mana_estimate(now)
-		fallback_pulse_ready_at = now - 2 + (is_12_2_version() and 10 or 15)
-		use_mana_estimate(now, 0.06)
-	elseif spellID == ARCANE_PRISMATIC_BOLT then
-		if expanded_mind then
-			add_fallback_salvo(4, max_salvo)
-		end
-		use_mana_estimate(now, 0.025)
-	elseif spellID == 1449 then
-		consume_fallback_clearcasting(now)
-	end
-end
-
-local cast_tracker = CreateFrame("Frame")
-cast_tracker:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
-cast_tracker:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
-cast_tracker:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
-cast_tracker:RegisterEvent("PLAYER_REGEN_ENABLED")
-cast_tracker:SetScript("OnEvent", arcane_cast_tracker_on_event)
-
 local function cofunc(yd)
 	local monitor_spells
 	local single_target_grids_count = 5
@@ -709,17 +425,7 @@ local function cofunc(yd)
 				local ice_lance_known = is_spell_known(30455)
 				local flurry_known = is_spell_known(44614)
 				if specialization == 1 then
-					local now = GetTime()
-					update_mana_estimate(now)
-					sync_fallback_orb(now)
-					update_fallback_orb(now)
-					update_fallback_soul(now)
-					local actual_mana_pct = get_player_mana_pct()
-					if actual_mana_pct then
-						fallback_mana_pct = actual_mana_pct
-						last_mana_update = now
-					end
-					local mana_pct = actual_mana_pct or fallback_mana_pct
+					local mana_pct = get_player_mana_pct()
 					if not max_charges or max_charges <= 0 then
 						max_charges = 4
 					end
@@ -756,25 +462,14 @@ local function cofunc(yd)
 						end
 					end
 					if auras_secret then
-						arcane_salvo_stacks = fallback_salvo
-						local fallback_cc = get_fallback_clearcasting(now)
 						if is_spell_overlayed(ARCANE_MISSILES) or is_spell_overlayed(1449) then
-							fallback_cc = math_max(fallback_cc, 1)
-						end
-						if fallback_cc > clearcasting_stacks then
-							clearcasting_stacks = fallback_cc
+							clearcasting_stacks = math_max(clearcasting_stacks, 1)
 						end
 						if is_spell_overlayed(ARCANE_PRISMATIC_BOLT) or is_spell_overlayed(1295942) or is_spell_overlayed(1295923) or is_spell_overlayed(ARCANE_BLAST) then
 							prismatic_bolt_ready = true
 						end
-						if is_spell_overlayed(ARCANE_BARRAGE) or is_spell_overlayed(451038) or is_spell_overlayed(1223522) or in_fallback_soul(now) then
+						if is_spell_overlayed(ARCANE_BARRAGE) or is_spell_overlayed(451038) or is_spell_overlayed(1223522) then
 							arcane_soul_active = true
-						end
-					else
-						fallback_salvo = arcane_salvo_stacks
-						fallback_clearcasting_expiries = {}
-						for i = 1, math_min(3, clearcasting_stacks) do
-							fallback_clearcasting_expiries[#fallback_clearcasting_expiries + 1] = now + 15
 						end
 					end
 					local salvo_talent = salvo_aura_seen or is_spell_known(384452) or is_spell_known(1243557) or is_spell_known(1260616)
@@ -798,7 +493,6 @@ local function cofunc(yd)
 						max_salvo = max_arcane_salvo,
 						salvo_talent = salvo_talent,
 						salvo_readable = not auras_secret,
-						salvo_estimated = auras_secret,
 						auras_secret = auras_secret,
 						clearcasting = clearcasting_stacks,
 						arcane_soul = arcane_soul_active,
@@ -816,20 +510,8 @@ local function cofunc(yd)
 						known_orb = is_spell_known(153626),
 						known_pulse = is_spell_known(1241462),
 						known_evocation = is_spell_known(12051),
-						orb_ready = (function()
-							local state = Peachpies.GetSpellReadinessState(153626)
-							if state ~= nil then
-								return state
-							end
-							return spell_cooldown_is_secret(153626) and fallback_orb_charges and fallback_orb_charges > 0 or false
-						end)(),
-						pulse_ready = (function()
-							local state = Peachpies.GetSpellReadinessState(1241462)
-							if state ~= nil then
-								return state
-							end
-							return spell_cooldown_is_secret(1241462) and fallback_pulse_ready_at > 0 and now >= fallback_pulse_ready_at or false
-						end)(),
+						orb_ready = Peachpies.GetSpellReadinessState(153626) == true,
+						pulse_ready = Peachpies.GetSpellReadinessState(1241462) == true,
 						evocation_ready = Peachpies.GetSpellReadinessState(12051) == true,
 						is_12_2 = is_12_2_version(),
 					}
@@ -837,7 +519,8 @@ local function cofunc(yd)
 					local aoe_queue = build_arcane_queue(base_state, true, aoe_grids_count)
 					if salvo_talent then
 						if auras_secret then
-							Peachpies_GridCenter(grids_profile, arcane_salvo_stacks, 12, max_arcane_salvo, bottom_text1, "~%d")
+							bottom_text1:SetTextColor(grids_profile.HighColorR, grids_profile.HighColorG, grids_profile.HighColorB, grids_profile.HighColorA)
+							bottom_text1:SetText("?")
 							bottom_text1:Show()
 						elseif arcane_salvo_stacks > 0 then
 							Peachpies_GridCenter(grids_profile, arcane_salvo_stacks, 12, max_arcane_salvo, bottom_text1, "%d")
