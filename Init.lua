@@ -319,6 +319,7 @@ end
 -- auras are restricted, so use the by-spell-ID APIs where available.
 local C_UnitAuras_GetUnitAuraBySpellID = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
 local C_UnitAuras_GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+local C_UnitAuras_GetAuraDataBySpellName = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
 
 local function spell_aura_presence(fallback_spellid)
 	-- The API returned a truthy aura but its contents are secret/unreadable.
@@ -396,22 +397,60 @@ local function sanitize_spell_aura(aura, fallback_spellid)
 	}
 end
 
+local spell_name_cache = {}
+
+local function get_spell_name_by_id(spellid)
+	local name = spell_name_cache[spellid]
+	if name ~= nil then return name ~= false and name or nil end
+	local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellid)
+	if info and not is_secret(info) then
+		local n = info.name
+		if not is_secret(n) and type(n) == "string" and n ~= "" then
+			spell_name_cache[spellid] = n
+			return n
+		end
+	end
+	spell_name_cache[spellid] = false
+	return nil
+end
+
 function Peachpies.GetUnitAuraBySpellID(unit, spellid)
 	if not unit or not spellid then return nil end
 	local get_unit_aura = (C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID) or C_UnitAuras_GetUnitAuraBySpellID
 	local get_player_aura = (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) or C_UnitAuras_GetPlayerAuraBySpellID
 	if get_unit_aura then
 		local ok, aura = pcall(get_unit_aura, unit, spellid)
-		if not ok then return nil end
-		if not aura and unit == "player" and get_player_aura then
-			local ok_player, player_aura = pcall(get_player_aura, spellid)
-			if ok_player then aura = player_aura end
+		if ok and aura then
+			return sanitize_spell_aura(aura, spellid)
 		end
-		return sanitize_spell_aura(aura, spellid)
+		if ok and unit == "player" and get_player_aura then
+			local ok_player, player_aura = pcall(get_player_aura, spellid)
+			if ok_player and player_aura then
+				return sanitize_spell_aura(player_aura, spellid)
+			end
+		end
 	elseif get_player_aura and unit == "player" then
 		local ok, aura = pcall(get_player_aura, spellid)
-		if not ok then return nil end
-		return sanitize_spell_aura(aura, spellid)
+		if ok and aura then
+			return sanitize_spell_aura(aura, spellid)
+		end
+	end
+	local get_by_name = (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) or C_UnitAuras_GetAuraDataBySpellName
+	if get_by_name then
+		local spell_name = get_spell_name_by_id(spellid)
+		if spell_name then
+			local ok, aura = pcall(get_by_name, unit, spell_name, "HELPFUL")
+			if ok and aura then
+				return sanitize_spell_aura(aura, spellid)
+			end
+			ok, aura = pcall(get_by_name, unit, spell_name, "HARMFUL")
+			if ok and aura then
+				return sanitize_spell_aura(aura, spellid)
+			end
+		end
+	end
+	if get_unit_aura or get_player_aura then
+		return nil
 	end
 	-- Legacy client fallback (no C_UnitAuras by-spell lookup).
 	for i=1,100 do
