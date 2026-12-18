@@ -30,14 +30,13 @@ local monitored_spells =
 {
 --Arcane
 {
-376103,
-12051,
-365350,
-321507,
-116011,
-382440,
-55342,
-80353
+365350, -- Arcane Surge
+321507, -- Touch of the Magi
+55342, -- Mirror Image
+80353, -- Time Warp
+12051, -- Evocation (optional talent)
+1241462, -- Arcane Pulse (optional talent)
+205025, -- Presence of Mind (optional choice)
 },
 --Fire
 {
@@ -56,6 +55,292 @@ local monitored_spells =
 
 local to_monitored_buffs = Peachpies.monitor_spells_maximum(monitored_spells)
 
+local C_Secrets = C_Secrets
+local GameTooltip = GameTooltip
+local math_min = math.min
+local math_max = math.max
+
+local ARCANE_BLAST = 30451
+local ARCANE_BARRAGE = 44425
+local ARCANE_MISSILES = 5143
+local ARCANE_ORB = 153626
+local ARCANE_PULSE = 1241462
+local ARCANE_PRISMATIC_BOLT = 1295924
+local ARCANE_SURGE = 365350
+local ARCANE_TOUCH_OF_MAGI = 321507
+local ARCANE_EVOCATION = 12051
+local ARCANE_PRESENCE_OF_MIND = 205025
+local ARCANE_CLEARCASTING = 263725
+local ARCANE_CUMULATIVE_POWER = 1296930
+local ARCANE_SALVO_IDS = {
+	[1242974] = true,
+	[384452] = true,
+}
+local ARCANE_SOUL_IDS = {
+	[451038] = true,
+	[1223522] = true,
+}
+local ARCANE_PRISMATIC_BOLT_PROC_IDS = {
+	[1295942] = true,
+	[1295923] = true,
+}
+
+local ARCANE_COOLDOWN_TIPS = {
+	[365350] = "Arcane Surge: use on cooldown (90s), ideally with 2+ Lustrous Gleam stacks or none, and not right before group Lust/Time Warp. +35% spell damage and huge mana regen for 15s.",
+	[321507] = "Touch of the Magi: use every 45s, ideally right after Arcane Barrage or Prismatic Bolt. Grants 4 Arcane Charges and accumulates damage for 12s.",
+	[55342] = "Mirror Image: defensive / threat drop. Use as needed (2 min cooldown).",
+	[80353] = "Time Warp: group haste cooldown (5 min; 10 min debuff). Use when the group agrees.",
+	[12051] = "Evocation: use below 10% mana, outside Arcane Surge and Touch of the Magi. 45s cooldown; restores mana over 3s.",
+	[1241462] = "Arcane Pulse: use when below 4 Arcane Charges, or 4+ targets as Sunfury. Generates 1 Arcane Charge per enemy hit. 15s cooldown in 12.1.7, 10s in 12.2.",
+	[205025] = "Presence of Mind: next 2 Arcane Blasts are instant. Use after Arcane Barrage when Orb/Pulse/Clearcasting are unavailable, or for movement.",
+}
+
+local function auras_are_secret()
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+		local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+		if ok then
+			return not not secret
+		end
+	end
+	return false
+end
+
+local function spell_cooldown_is_secret(spellid)
+	if C_Secrets and C_Secrets.ShouldSpellCooldownBeSecret then
+		local ok, secret = pcall(C_Secrets.ShouldSpellCooldownBeSecret, spellid)
+		if ok then
+			return not not secret
+		end
+	end
+	if C_Secrets and C_Secrets.ShouldCooldownsBeSecret then
+		local ok, secret = pcall(C_Secrets.ShouldCooldownsBeSecret)
+		if ok then
+			return not not secret
+		end
+	end
+	return false
+end
+
+local function is_12_2_version()
+	local version, build, date, toc = GetBuildInfo()
+	if toc and toc >= 120200 then
+		return true
+	end
+	if version and string.match(version, "^12%.2") then
+		return true
+	end
+	return false
+end
+
+local function show_mage_cooldown_tooltip(owner, spellid)
+	local name = Peachpies.GetSpellInfo(spellid)
+	GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+	GameTooltip:SetText(name or tostring(spellid), 1, 1, 1)
+	local tip = ARCANE_COOLDOWN_TIPS[spellid]
+	if tip then
+		GameTooltip:AddLine(tip, 1, 0.82, 0, true)
+	end
+	if Peachpies.GetSpecialization() == 1 then
+		if spell_cooldown_is_secret(spellid) then
+			GameTooltip:AddLine("Blizzard is hiding this cooldown in combat. The rotation grid cannot read it and treats it as unavailable while restricted; track it manually.", 1, 0.35, 0.35, true)
+		end
+		GameTooltip:AddLine(" ", 0, 0, 0)
+		if auras_are_secret() then
+			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat, so the grid cannot read Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, or the Prismatic Bolt proc.", 1, 0.35, 0.35, true)
+		else
+			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Arcane Salvo, Clearcasting, Arcane Soul, Cumulative Power, Prismatic Bolt). The grid cannot read them then; watch your HUD manually.", 0.75, 0.75, 0.75, true)
+		end
+		GameTooltip:AddLine("Manual rules: Arcane Barrage at max Arcane Salvo (20 Spellslinger / 25 Sunfury; +5 with 12.2 Season 3 2pc) with 4 Arcane Charges. Arcane Missiles with Clearcasting below 12 (Sunfury) / 15 (Spellslinger) Salvo. Press Prismatic Bolt when it procs (hold to 6+ Cumulative Power if using the 4pc set). Spam Arcane Barrage during Arcane Soul.", 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine("Leveling: Arcane Blast is the filler; use Arcane Orb / Arcane Pulse to regain Arcane Charges, Arcane Missiles on Clearcasting, and Arcane Barrage when out of mana or to finish.", 0.75, 0.75, 0.75, true)
+	end
+	GameTooltip:Show()
+end
+
+local function attach_mage_cooldown_tooltips(grids_meta)
+	local buffregions = grids_meta.buffregions
+	if not buffregions or buffregions <= 0 then
+		return
+	end
+	local first = grids_meta.n - buffregions + 1
+	for j = 1, buffregions do
+		local frame = grids_meta.frames[first + j - 1]
+		if frame then
+			frame:EnableMouse(true)
+			frame:SetScript("OnEnter", function(self)
+				local spec = Peachpies.GetSpecialization()
+				local list = monitored_spells[spec]
+				local spellid = list and list[j]
+				if spellid then
+					show_mage_cooldown_tooltip(self, spellid)
+				end
+			end)
+			frame:SetScript("OnLeave", function(self)
+				GameTooltip:Hide()
+			end)
+			frame:SetScript("OnHide", function(self)
+				if GameTooltip.GetOwner and GameTooltip:GetOwner() == self then
+					GameTooltip:Hide()
+				end
+			end)
+		end
+	end
+end
+
+local function choose_arcane_spell(st, aoe)
+	-- While Arcane Soul is active, Arcane Barrage is free of Salvo consumption
+	-- and generates charges + Clearcasting: just spam it.
+	if st.arcane_soul and st.known_barrage then
+		return ARCANE_BARRAGE
+	end
+
+	-- Prismatic Bolt is the biggest priority, but with the 4pc set bonus hold it
+	-- briefly until 6+ Cumulative Power stacks when that buff is readable.
+	if st.prismatic_bolt then
+		if st.cumulative_power == 0 or st.cumulative_power >= 6 then
+			return ARCANE_PRISMATIC_BOLT
+		end
+	end
+
+	-- Spend Clearcasting on Arcane Missiles while below the Salvo threshold.
+	local missiles_threshold = st.has_sunfury and 12 or 15
+	if st.clearcasting > 0 and st.known_missiles then
+		if not st.salvo_talent or not st.salvo_readable or st.salvo < missiles_threshold then
+			return ARCANE_MISSILES
+		end
+	end
+
+	-- Arcane Barrage at 4 charges and max/acceptable Arcane Salvo.
+	if st.known_barrage and st.charges >= st.max_charges and st.max_charges > 0 then
+		local should_barrage = false
+		if st.salvo_talent and st.salvo_readable then
+			if st.salvo >= st.max_salvo then
+				should_barrage = true
+			elseif aoe and st.salvo >= 12 and (st.clearcasting > 0 or st.orb_ready or st.pulse_ready) then
+				should_barrage = true
+			elseif st.has_sunfury and st.salvo >= 12 and st.clearcasting > 0 then
+				should_barrage = true
+			end
+		end
+		if should_barrage then
+			return ARCANE_BARRAGE
+		end
+	end
+
+	-- Prismatic Bolt fallback (e.g. holding for Cumulative Power stacks).
+	if st.prismatic_bolt then
+		return ARCANE_PRISMATIC_BOLT
+	end
+
+	-- Recover mana with Evocation when it is talented and ready.
+	if st.mana_pct <= 0.10 and st.known_evocation and st.evocation_ready then
+		return ARCANE_EVOCATION
+	end
+
+	-- Out of mana or finishing a low-health target. Require at least one
+	-- Arcane Charge so the grid moves back to Arcane Blast after the reset.
+	if st.known_barrage and st.charges > 0 and (st.mana_pct <= 0.04 or st.target_low) then
+		return ARCANE_BARRAGE
+	end
+
+	-- Arcane Orb: charge generator. AoE with Orb Mastery uses it on cooldown;
+	-- single target holds it while already at 4 charges.
+	if st.known_orb and st.orb_ready then
+		if aoe then
+			if st.has_orb_mastery or st.charges < st.max_charges then
+				return ARCANE_ORB
+			end
+		else
+			if st.charges < st.max_charges then
+				return ARCANE_ORB
+			end
+		end
+	end
+
+	-- Arcane Pulse: charge generator / AoE nuke.
+	if st.known_pulse and st.pulse_ready then
+		if st.charges < st.max_charges then
+			return ARCANE_PULSE
+		end
+		if aoe and st.has_sunfury and (st.target_count or 0) >= 4 then
+			return ARCANE_PULSE
+		end
+	end
+
+	if st.known_blast then
+		return ARCANE_BLAST
+	end
+	if st.known_barrage then
+		return ARCANE_BARRAGE
+	end
+	return ARCANE_BLAST
+end
+
+local function apply_arcane_prediction(st, spell, aoe)
+	if spell == ARCANE_BARRAGE then
+		if st.arcane_soul then
+			st.charges = st.max_charges
+			st.clearcasting = st.clearcasting + 1
+			st.salvo = math_min(st.max_salvo, st.salvo + 5)
+		else
+			st.charges = 0
+			st.salvo = 0
+		end
+	elseif spell == ARCANE_BLAST then
+		st.charges = math_min(st.max_charges, st.charges + 1)
+		if st.has_expanded_mind then
+			st.salvo = math_min(st.max_salvo, st.salvo + 2)
+		end
+	elseif spell == ARCANE_MISSILES then
+		st.clearcasting = math_max(0, st.clearcasting - 1)
+		st.salvo = math_min(st.max_salvo, st.salvo + 5)
+	elseif spell == ARCANE_ORB then
+		st.orb_ready = false
+		st.charges = math_min(st.max_charges, st.charges + (aoe and 2 or 1))
+		if st.has_expanded_mind then
+			local salvo_gain = 1
+			if st.is_12_2 then
+				salvo_gain = aoe and math_min(3, math_max(1, st.target_count or 1)) or 1
+			end
+			st.salvo = math_min(st.max_salvo, st.salvo + salvo_gain)
+		end
+	elseif spell == ARCANE_PULSE then
+		st.pulse_ready = false
+		local targets = math_max(1, st.target_count or 1)
+		local charge_gain = aoe and math_min(st.max_charges, targets) or 1
+		st.charges = math_min(st.max_charges, st.charges + charge_gain)
+		if st.has_expanded_mind then
+			local salvo_gain = 2
+			if st.is_12_2 then
+				salvo_gain = aoe and math_min(5, targets) or 1
+			end
+			st.salvo = math_min(st.max_salvo, st.salvo + salvo_gain)
+		end
+	elseif spell == ARCANE_PRISMATIC_BOLT then
+		st.prismatic_bolt = false
+		st.charges = st.max_charges
+		if st.has_expanded_mind then
+			st.salvo = math_min(st.max_salvo, st.salvo + 4)
+		end
+	elseif spell == ARCANE_EVOCATION then
+		st.evocation_ready = false
+		st.mana_pct = 1
+	end
+end
+
+local function build_arcane_queue(base_state, aoe, count)
+	local queue = {}
+	local st = {}
+	for k, v in pairs(base_state) do
+		st[k] = v
+	end
+	for i = 1, count do
+		local spell = choose_arcane_spell(st, aoe)
+		queue[i] = spell
+		apply_arcane_prediction(st, spell, aoe)
+	end
+	return queue
+end
+
 local is_spell_known_not_cooldown = Peachpies.is_spell_known_not_cooldown
 
 local function cofunc(yd)
@@ -63,6 +348,7 @@ local function cofunc(yd)
 	local single_target_grids_count = 5
 	local aoe_grids_count = 5
 	local grids_meta = Peachpies.CreateGrids(nil,single_target_grids_count,aoe_grids_count,to_monitored_buffs)
+	attach_mage_cooldown_tooltips(grids_meta)
 	local globalframe = grids_meta.globalframe
 	local backgrounds = grids_meta.backgrounds
 	local center_texts = grids_meta.center_texts
@@ -74,6 +360,7 @@ local function cofunc(yd)
 	local center_text5 = center_texts[5]
 	local specialization
 	local spell_queue = {}
+	local salvo_aura_seen = false
 	while true do
 		repeat
 		if yd == 0 then
@@ -105,138 +392,110 @@ local function cofunc(yd)
 				local ice_lance_known = is_spell_known(30455)
 				local flurry_known = is_spell_known(44614)
 				if specialization == 1 then
-
 					local mana = UnitPower("player", 0)
 					local max_mana = UnitPowerMax("player", 0)
-
-					local val = GetMasteryEffect()/100 + 1
-					local mana_no_master = max_mana/val
-
-					local percentage = mana / mana_no_master
-
-					local chargemana =  max_charges * (max_charges + 1) * 0.01375
---[[
-					local starttime = GetTime()
-					local current_time = starttime
-					local haste_effect = 1 + GetHaste()/100
-					local real_gcd_val = 1.5 / haste_effect
-]]
-					local killing_mode
-					if UnitExists("target") then
-						local playerhealthmax = UnitHealthMax("player")
-						local targethealth = UnitHealth("target")
-						local dividemax = playerhealthmax * 0.8
-						if targethealth < dividemax and percentage > 0.5 then
-							killing_mode = true
+					local mana_pct = 1
+					if max_mana and max_mana > 0 then
+						mana_pct = mana / max_mana
+					end
+					if not max_charges or max_charges <= 0 then
+						max_charges = 4
+					end
+					if not charges or charges < 0 then
+						charges = 0
+					elseif charges > max_charges then
+						charges = max_charges
+					end
+					local auras_secret = auras_are_secret()
+					local clearcasting_stacks = 0
+					local arcane_salvo_stacks = 0
+					local arcane_soul_active = false
+					local prismatic_bolt_ready = false
+					local cumulative_power_stacks = 0
+					if not auras_secret then
+						for i=1,100 do
+							local name, icon, count, debuffType, duration, expirationTime, source, isStealable,
+							nameplateShowPersonal, spellId = UnitAura("PLAYER", i, "PLAYER|HELPFUL")
+							if name == nil then
+								break
+							end
+							if spellId == ARCANE_CLEARCASTING then
+								clearcasting_stacks = count or 1
+							elseif ARCANE_SALVO_IDS[spellId] then
+								arcane_salvo_stacks = count or 0
+								salvo_aura_seen = true
+							elseif ARCANE_SOUL_IDS[spellId] then
+								arcane_soul_active = true
+							elseif ARCANE_PRISMATIC_BOLT_PROC_IDS[spellId] then
+								prismatic_bolt_ready = true
+							elseif spellId == ARCANE_CUMULATIVE_POWER then
+								cumulative_power_stacks = count or 0
+							end
 						end
 					end
-					local arcane_harmony_stacks = 0
-					local max_arcane_harmony_stacks = 20
-					local suggest_min_arcane_harmony_stacks = 12
-					if player_in_pvp() then
-						max_arcane_harmony_stacks = 10
-						suggest_min_arcane_harmony_stacks = 6
-					end
-					local has_clearcasting = false
-					for i=1,40 do
-						local name, icon, count, debuffType, duration, expirationTime, source, isStealable, 
-						nameplateShowPersonal, spellId = UnitAura("PLAYER",i,"PLAYER|HELPFUL")
-						if name == nil then
-							break
-						end
-						if spellId == 384455 then	--arcane harmony
-							arcane_harmony_stacks = count
-						end
-						if spellId == 263725 then
-							has_clearcasting = true
+					local salvo_talent = salvo_aura_seen or is_spell_known(384452)
+					local has_spellfire_salvo = is_spell_known(1260616)
+					local has_sunfury = has_spellfire_salvo or is_spell_known(448601) or is_spell_known(449619)
+					local max_arcane_salvo = 20 + (has_spellfire_salvo and 5 or 0)
+					local target_count = enemies_in_range_count(10)
+					local target_low = false
+					if UnitExists and UnitExists("target") then
+						local target_health = UnitHealth("target")
+						local target_health_max = UnitHealthMax("target")
+						if target_health and target_health_max and target_health > 0 and target_health_max > 0 and target_health / target_health_max < 0.2 then
+							target_low = true
 						end
 					end
-					if arcane_harmony_stacks == 0 then
-						bottom_text1:Hide()
+					local base_state = {
+						charges = charges,
+						max_charges = max_charges,
+						mana_pct = mana_pct,
+						salvo = arcane_salvo_stacks,
+						max_salvo = max_arcane_salvo,
+						salvo_talent = salvo_talent,
+						salvo_readable = not auras_secret,
+						auras_secret = auras_secret,
+						clearcasting = clearcasting_stacks,
+						arcane_soul = arcane_soul_active,
+						prismatic_bolt = prismatic_bolt_ready,
+						cumulative_power = cumulative_power_stacks,
+						target_count = target_count,
+						target_low = target_low,
+						has_sunfury = has_sunfury,
+						has_orb_mastery = is_spell_known(1243435),
+						has_expanded_mind = is_spell_known(1243557),
+						has_high_voltage = is_spell_known(461248),
+						known_blast = is_spell_known(30451),
+						known_barrage = is_spell_known(44425),
+						known_missiles = is_spell_known(5143),
+						known_orb = is_spell_known(153626),
+						known_pulse = is_spell_known(1241462),
+						known_evocation = is_spell_known(12051),
+						orb_ready = is_spell_known_not_cooldown(153626) == true,
+						pulse_ready = is_spell_known_not_cooldown(1241462) == true,
+						evocation_ready = is_spell_known_not_cooldown(12051) == true,
+						is_12_2 = is_12_2_version(),
+					}
+					local single_queue = build_arcane_queue(base_state, false, single_target_grids_count)
+					local aoe_queue = build_arcane_queue(base_state, true, aoe_grids_count)
+					if salvo_talent then
+						if auras_secret then
+							bottom_text1:SetTextColor(grids_profile.HighColorR, grids_profile.HighColorG, grids_profile.HighColorB, grids_profile.HighColorA)
+							bottom_text1:SetText("?")
+							bottom_text1:Show()
+						elseif arcane_salvo_stacks > 0 then
+							Peachpies_GridCenter(grids_profile, arcane_salvo_stacks, 12, max_arcane_salvo, bottom_text1, "%d")
+							bottom_text1:Show()
+						else
+							bottom_text1:Hide()
+						end
 					else
-						Peachpies_GridCenter(grids_profile,arcane_harmony_stacks,suggest_min_arcane_harmony_stacks,max_arcane_harmony_stacks,bottom_text1)
-						bottom_text1:Show()
+						bottom_text1:Hide()
 					end
-					local in_radiant_spark
-					local radiant_spark_vulnerability_counts = 0
-
-					for i=1,40 do
-						local name, icon, count, debuffType, duration, expirationTime, source, isStealable, 
-						nameplateShowPersonal, spellId = UnitAura("TARGET",i,"PLAYER|HARMFUL")
-						if name == nil then
-							break
-						end
-						if spellId == 376104 then
-							radiant_spark_vulnerability_counts = count
-							in_radiant_spark = true
-						elseif spellId == 114923 then
-							has_nether_tempest = true
-						end
-						if spellId == 376103 then	-- Radiant Spark
-							in_radiant_spark = true
-						end
-					end
-					
-					if castspellId == 376103 then
-						in_radiant_spark = true
-					end
-					wipe(spell_queue)
-
-					local arcane_orb_usable = is_spell_known_not_cooldown(153626)
-					local arcane_surge_usable = is_spell_known_not_cooldown(365350)
-
-					local arcane_missile_usable = is_spell_known(44425)
-					if not arcane_missile_usable then
-						has_clearcasting = false
-					end
-					local in_touch_of_the_magi = in_radiant_spark and is_spell_known_not_cooldown(321507)
-
-					local single_charages = charges
-					for i=1,single_target_grids_count do
-						local thisroundspell = 30451
-						if in_radiant_spark then
-							if radiant_spark_vulnerability_counts == 4 then
-								if arcane_barrage_usable then
-									thisroundspell = 44425
-								end
-								in_radiant_spark = false
-								radiant_spark_vulnerability_counts = 0
-							else
-								if radiant_spark_vulnerability_counts == 3 then
-									if arcane_surge_usable then
-										thisroundspell = 365350
-										arcane_surge_usable = false
-									end
-								end
-								radiant_spark_vulnerability_counts = radiant_spark_vulnerability_counts + 1
-							end
-						elseif in_touch_of_the_magi then
-							thisroundspell = 321507
-							in_touch_of_the_magi = false
-						elseif arcane_orb_usable then
-							thisroundspell = 153626
-							arcane_orb_usable = false
-						elseif single_charages == max_charges then
-							if has_clearcasting then
-								thisroundspell = 5143
-								has_clearcasting = false
-							elseif not killing_mode and arcane_barrage_usable then
-								thisroundspell = 44425
-							end
-						end
-						if thisroundspell == 30451 or thisroundspell == 153626 then
-							single_charages = single_charages + 1
-						elseif thisroundspell == 321507 then
-							single_charages = single_charages + 4
-						elseif thisroundspell == 44425 then
-							single_charages = 0
-						end
-						if max_charges < single_charages then
-							single_charages = max_charges
-						end
-						spell_queue[i]=thisroundspell
-					end
-					GridsQueueSpells(castspellId,castendTimeMS,spell_queue,backgrounds,cooldowns,1,single_target_grids_count-1)
+					GridsQueueSpells(castspellId, castendTimeMS, single_queue, backgrounds, cooldowns, 1, single_target_grids_count - 1)
+					GridsQueueSpells(castspellId, castendTimeMS, aoe_queue, backgrounds, cooldowns, single_target_grids_count, single_target_grids_count + aoe_grids_count - 2)
+					Peachpies_GridCenter(grids_profile, target_count, 3, 10, center_text5, "%d")
+					globalframe:Show()
 				elseif specialization == 3 then
 					local gcd_start, gcd_duration, gcd_enabled, gcd_modRate = GetSpellCooldown(61304)
 					local realgcd_duration = 1.5/(1+GetHaste()/100)
@@ -295,60 +554,62 @@ local function cofunc(yd)
 --					Peachpies_GridCenter(grids_profile,arcane_explosion_count,3,10,center_text5,"%d")
 					GridsQueueSpells(castspellId,castendTimeMS,spell_queue,backgrounds,cooldowns,1,single_target_grids_count-1)
 				end
-				local arcane_explosion_count = enemies_in_range_count(10)
-				wipe(spell_queue)
-				local nether_tempest_usable = is_spell_known(114923)
-				local blizzard_usable = is_spell_known_not_cooldown(190356)
-				local orb_usable
-				if is_spell_known_not_cooldown(153626) then
-					orb_usable = 153626
-				elseif is_spell_known_not_cooldown(84714) then
-					orb_usable = 84714
-				end
-				local aoe_charges = charges
-				for i=1,aoe_grids_count do
-					local thisroundspell = 1449
-					if max_charges == aoe_charges and arcane_barrage_usable then
-						thisroundspell = 44425
-					elseif orb_usable then
-						thisroundspell = orb_usable
-						orb_usable = nil
-					elseif not has_nether_tempest and nether_tempest_usable then
-						thisroundspell = 114923
-						has_nether_tempest = true
-					elseif blizzard_usable then
-						thisroundspell = 190356
-						blizzard_usable = false
-					else
---[[
-						if has_brain_freeze then
-							if flurry_known then
-								thisroundspell = 44614
-								has_brain_freeze = false
+				if specialization == 3 then
+					local arcane_explosion_count = enemies_in_range_count(10)
+					wipe(spell_queue)
+					local nether_tempest_usable = is_spell_known(114923)
+					local blizzard_usable = is_spell_known_not_cooldown(190356)
+					local orb_usable
+					if is_spell_known_not_cooldown(153626) then
+						orb_usable = 153626
+					elseif is_spell_known_not_cooldown(84714) then
+						orb_usable = 84714
+					end
+					local aoe_charges = charges
+					for i=1,aoe_grids_count do
+						local thisroundspell = 1449
+						if max_charges == aoe_charges and arcane_barrage_usable then
+							thisroundspell = 44425
+						elseif orb_usable then
+							thisroundspell = orb_usable
+							orb_usable = nil
+						elseif not has_nether_tempest and nether_tempest_usable then
+							thisroundspell = 114923
+							has_nether_tempest = true
+						elseif blizzard_usable then
+							thisroundspell = 190356
+							blizzard_usable = false
+						else
+	--[[
+							if has_brain_freeze then
+								if flurry_known then
+									thisroundspell = 44614
+									has_brain_freeze = false
+								end
+							end
+	]]
+							if ice_lance_known and thisroundspell ~= 44614 then
+								thisroundspell = 30455
 							end
 						end
-]]
-						if ice_lance_known and thisroundspell ~= 44614 then
-							thisroundspell = 30455
+						if thisroundspell == 1449 then
+							if 0 < arcane_explosion_count then
+								aoe_charges = aoe_charges + 1
+							end
+						elseif thisroundspell == 153626 then
+							aoe_charges = aoe_charges + 2
+						elseif thisroundspell == 44425 then
+							aoe_charges = 0
 						end
-					end
-					if thisroundspell == 1449 then
-						if 0 < arcane_explosion_count then
-							aoe_charges = aoe_charges + 1
+						if max_charges < aoe_charges then
+							aoe_charges = max_charges
 						end
-					elseif thisroundspell == 153626 then
-						aoe_charges = aoe_charges + 2
-					elseif thisroundspell == 44425 then
-						aoe_charges = 0
+						spell_queue[#spell_queue + 1] = thisroundspell
 					end
-					if max_charges < aoe_charges then
-						aoe_charges = max_charges
-					end
-					spell_queue[#spell_queue + 1] = thisroundspell
+					Peachpies_GridCenter(grids_profile,arcane_explosion_count,3,10,center_text5,"%d")
+					GridsQueueSpells(castspellId,castendTimeMS,spell_queue,backgrounds,cooldowns,single_target_grids_count,single_target_grids_count+aoe_grids_count-2)
+					globalframe:Show()
 				end
-				Peachpies_GridCenter(grids_profile,arcane_explosion_count,3,10,center_text5,"%d")
-				GridsQueueSpells(castspellId,castendTimeMS,spell_queue,backgrounds,cooldowns,single_target_grids_count,single_target_grids_count+aoe_grids_count-2)
-				globalframe:Show()
 			else
 				globalframe:Hide()
 			end
