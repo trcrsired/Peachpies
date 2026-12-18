@@ -105,11 +105,11 @@ function Peachpies_Options.GenerateB(key,name,b)
 			name_str = nameinfo.name
 			if name_str == nil and spellid then
 				name_str = Peachpies.GetSpellInfo(spellid)
-			elseif nameinfo.name_use_acelocale3 then
-				name_str = L[desc_str]
+			elseif nameinfo.name_use_acelocale3 and name_str then
+				name_str = L[name_str]
 			end
 			desc_str = nameinfo.desc
-			if nameinfo.desc_use_acelocale3 then
+			if nameinfo.desc_use_acelocale3 and desc_str then
 				desc_str = L[desc_str]
 			end
 		end
