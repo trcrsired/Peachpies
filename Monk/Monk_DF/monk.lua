@@ -162,19 +162,20 @@ local function show_monk_cooldown_tooltip(owner, spellid)
 	if Peachpies.GetSpecialization() == 3 then
 		GameTooltip:AddLine(" ", 0, 0, 0)
 		local chi_protected, energy_protected = monk_resources_protected()
-		if chi_protected or energy_protected then
-			local missing = {}
-			if chi_protected then missing[#missing + 1] = "Chi" end
-			if energy_protected then missing[#missing + 1] = "Energy" end
-			GameTooltip:AddLine("RESOURCE PROTECTED: Blizzard hides your " .. table.concat(missing, " and ") .. " in this context. Windwalker rotation cannot determine resources, so rotation suggestions are disabled; watch your resource bar and use abilities manually.", 1, 0.2, 0.2, true)
+		if chi_protected then
+			local missing = "Chi"
+			if energy_protected then missing = "Chi and Energy" end
+			GameTooltip:AddLine("RESOURCE PROTECTED: Blizzard hides your " .. missing .. " in this context. Windwalker rotation cannot determine Chi, so rotation suggestions are disabled; watch your resource bar and use abilities manually. Cooldown monitors remain active.", 1, 0.2, 0.2, true)
+		elseif energy_protected then
+			GameTooltip:AddLine("Energy hidden: Blizzard marks Energy as secret, but Chi is readable. Windwalker rotation keeps running from Chi. Tiger Palm suggestions cannot verify Energy, so watch your Energy bar and make sure you are in melee range before pressing.", 1, 0.82, 0.35, true)
 		end
 		if monk_auras_are_secret() then
 			GameTooltip:AddLine("Restricted now: Blizzard hides player auras in combat (Combo Breaker, Dance of Chi-Ji, Unbroken Rhythm, Rushing Wind Kick proc, Zenith/Heart of the Jade Serpent). The grid probes proc glow where available; watch your HUD manually.", 1, 0.35, 0.35, true)
 		else
 			GameTooltip:AddLine("In restricted combat Blizzard hides player auras (Combo Breaker, Dance of Chi-Ji, Unbroken Rhythm, Rushing Wind Kick proc, Zenith/Heart). The grid cannot read them then; watch your HUD manually.", 0.75, 0.75, 0.75, true)
 		end
-		GameTooltip:AddLine("Windwalker: never repeat the same ability twice in a row (Mastery: Combo Strikes). Do not clip Fists of Fury. Keep Strike of the Windlord / Whirling Dragon Punch, Fists of Fury, Rising Sun Kick, Touch of Death and Zenith moving. WDP only works while both Fists of Fury and Rising Sun Kick are on cooldown. Consume Unbroken Rhythm with Spinning Crane Kick after Fists of Fury on 2+ targets; on one target use Rising Sun Kick. Use Spinning Crane Kick with Dance of Chi-Ji or during Zenith.", 0.75, 0.75, 0.75, true)
-		GameTooltip:AddLine("Leveling: Tiger Palm builds Chi, Blackout Kick spends spare Chi, Rising Sun Kick and Fists of Fury on cooldown, Touch of Death when usable. Only learned abilities are suggested.", 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine("Windwalker: never repeat the same ability twice in a row (Mastery: Combo Strikes). Do not clip Fists of Fury. Keep Strike of the Windlord / Whirling Dragon Punch, Fists of Fury, Rising Sun Kick and Zenith moving. WDP only works while both Fists of Fury and Rising Sun Kick are on cooldown. Consume Unbroken Rhythm with Spinning Crane Kick after Fists of Fury on 2+ targets; on one target use Rising Sun Kick. Use Spinning Crane Kick with Dance of Chi-Ji or during Zenith. Use Touch of Death manually on eligible targets (monitor-only).", 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine("Leveling: Tiger Palm builds Chi, Blackout Kick spends spare Chi, Rising Sun Kick and Fists of Fury on cooldown. Only learned abilities are suggested. Touch of Death is monitor-only; use it manually.", 0.75, 0.75, 0.75, true)
 	end
 	GameTooltip:Show()
 end
@@ -224,7 +225,8 @@ end
 local function ww_can_cast(st, spell)
 	if not st.known[spell] then return false end
 	if spell == WW_TIGER_PALM then
-		return st.energy >= 50 and st.chi < st.max_chi
+		if st.chi >= st.max_chi then return false end
+		return (not st.energy_known) or st.energy >= 50
 	end
 	if spell == WW_WHIRLING_DRAGON_PUNCH then
 		return st.ready[spell] and not st.ready[WW_FISTS_OF_FURY] and not st.ready[WW_RISING_SUN_KICK]
@@ -254,7 +256,7 @@ local function choose_ww_spell(st, aoe)
 	if ww_can_cast(st, WW_WHIRLING_DRAGON_PUNCH) then return WW_WHIRLING_DRAGON_PUNCH end
 	if ww_can_cast(st, WW_STRIKE_OF_THE_WINDLORD) then return WW_STRIKE_OF_THE_WINDLORD end
 	if ww_can_cast(st, WW_ZENITH_STOMP) then return WW_ZENITH_STOMP end
-	if st.known[WW_TIGER_PALM] and st.energy >= 50 and st.chi < st.max_chi then
+	if ww_can_cast(st, WW_TIGER_PALM) then
 		local fof_cost = ww_chi_cost(st, WW_FISTS_OF_FURY)
 		if st.known[WW_FISTS_OF_FURY] and st.ready[WW_FISTS_OF_FURY] and st.chi < fof_cost then
 			return WW_TIGER_PALM
@@ -268,7 +270,7 @@ local function choose_ww_spell(st, aoe)
 		end
 	end
 	if ww_can_cast(st, WW_RUSHING_WIND_KICK) then return WW_RUSHING_WIND_KICK end
-	if st.known[WW_TIGER_PALM] and st.energy >= 50 and st.chi < st.max_chi and st.energy >= st.max_energy - 30 and not st.zenith then
+	if st.energy_known and ww_can_cast(st, WW_TIGER_PALM) and st.energy >= st.max_energy - 30 and not st.zenith then
 		return WW_TIGER_PALM
 	end
 	if st.known[WW_SPINNING_CRANE_KICK] and st.chi >= sck_cost then
@@ -283,11 +285,11 @@ local function choose_ww_spell(st, aoe)
 	if ww_can_cast(st, WW_RISING_SUN_KICK) then return WW_RISING_SUN_KICK end
 	if ww_can_cast(st, WW_BLACKOUT_KICK) then
 		if st.combo_breaker > 0 or st.zenith or st.last_spell == WW_TIGER_PALM
-			or st.chi >= math_min(3, st.max_chi) or st.energy < 50 then
+			or st.chi >= math_min(3, st.max_chi) or not st.energy_known or st.energy < 50 then
 			return WW_BLACKOUT_KICK
 		end
 	end
-	if st.known[WW_TIGER_PALM] and st.energy >= 50 and st.chi < st.max_chi then
+	if ww_can_cast(st, WW_TIGER_PALM) then
 		return WW_TIGER_PALM
 	end
 	if st.known[WW_SPINNING_CRANE_KICK] and st.chi >= sck_cost and st.dance > 0 then
@@ -304,7 +306,9 @@ local function apply_ww_prediction(st, spell)
 	local cost = ww_chi_cost(st, spell)
 	st.chi = math_max(0, st.chi - cost)
 	if spell == WW_TIGER_PALM then
-		st.energy = math_max(0, st.energy - 50)
+		if st.energy_known then
+			st.energy = math_max(0, st.energy - 50)
+		end
 		st.chi = math_min(st.max_chi, st.chi + 2)
 	elseif spell == WW_BLACKOUT_KICK then
 		if st.combo_breaker > 0 then st.combo_breaker = st.combo_breaker - 1 end
@@ -344,7 +348,7 @@ local function apply_ww_prediction(st, spell)
 		st.ready[spell] = false
 		st.after_fof = false
 	end
-	if spell ~= WW_ZENITH and spell ~= WW_ZENITH_STOMP and spell ~= WW_FISTS_OF_FURY then
+	if st.energy_known and spell ~= WW_ZENITH and spell ~= WW_ZENITH_STOMP and spell ~= WW_FISTS_OF_FURY then
 		st.energy = math_min(st.max_energy, st.energy + 10)
 	end
 	st.last_spell = spell
@@ -463,8 +467,7 @@ local function cofunc(yd)
 				if specialization == 3 then
 					local chi_value, chi_protected, chi_max = read_monk_resource(12)
 					local en_value, en_protected, en_max = read_monk_resource(3)
-					local resources_protected = chi_protected or en_protected
-					if resources_protected then
+					if chi_protected then
 						set_ww_rotation_frames_visible(grids_meta, false)
 						grids_meta.globalframe:Show()
 					else
@@ -511,12 +514,17 @@ local function cofunc(yd)
 						end
 					end
 					local max_chi = chi_max or max_charges or 5
-					if max_chi <= 0 then max_chi = 5 end
+					if type(max_chi) ~= "number" or max_chi <= 0 then max_chi = 5 end
 					local cur_chi = chi_value or charges or 0
+					if type(cur_chi) ~= "number" then cur_chi = 0 end
 					if cur_chi < 0 then cur_chi = 0 elseif cur_chi > max_chi then cur_chi = max_chi end
 					local max_en = en_max or max_energy or 100
-					if max_en <= 0 then max_en = 100 end
-					local cur_en = en_value or energy or 0
+					if type(max_en) ~= "number" or max_en <= 0 then max_en = 100 end
+					local cur_en = 0
+					if not en_protected then
+						cur_en = en_value or energy or 0
+						if type(cur_en) ~= "number" then cur_en = 0 end
+					end
 					if cur_en < 0 then cur_en = 0 elseif cur_en > max_en then cur_en = max_en end
 					local function known(id)
 						return is_spell_known(id) == true
@@ -529,6 +537,7 @@ local function cofunc(yd)
 						max_chi = max_chi,
 						energy = cur_en,
 						max_energy = max_en,
+						energy_known = (not en_protected) and en_value ~= nil,
 						target_count = target_count,
 						combo_breaker = combo_breaker,
 						dance = dance,
