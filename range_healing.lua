@@ -24,6 +24,7 @@ local GetTime = GetTime
 local wipe = wipe
 local UnitIsFriend = Peachpies.UnitIsFriend
 local UnitAura = Peachpies.UnitAura
+local GetUnitAuraBySpellID = Peachpies.GetUnitAuraBySpellID
 local UnitExists = UnitExists
 local UnitInRaid = Peachpies.UnitInRaid
 local UnitIsUnit = Peachpies.UnitIsUnit
@@ -188,32 +189,26 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 			local this_has_buff = true
 			if with_buff then
 				this_has_buff = false
-				for buffi=1,40 do
-					local name, icon, count, debuffType, duration, expirationTime, source, isStealable,
-					nameplateShowPersonal, spellId = UnitAura(u,buffi,"PLAYER|HELPFUL")
-					if name == nil then
-						break
-					end
-					if spellId == with_buff then
-						if pbuff then
-							if duration == 0 then
-								this_has_buff = true
+				local aura = GetUnitAuraBySpellID(u, with_buff)
+				if aura then
+					local duration, expirationTime = aura.duration, aura.expirationTime
+					if pbuff then
+						if duration == 0 then
+							this_has_buff = true
+						end
+					else
+						local start_timestamp = expirationTime - duration
+						if timestamp < expirationTime and start_timestamp <= timestamp then
+							this_has_buff = true
+							if expirationTime < first_disappear then
+								first_disappear = expirationTime
+								first_disappear_expiration = expirationTime
 							end
-						else
-							local start_timestamp = expirationTime - duration
-							if timestamp < expirationTime and start_timestamp <= timestamp then
-								this_has_buff = true
-								if expirationTime < first_disappear then
-									first_disappear = expirationTime
-									first_disappear_expiration = expirationTime
-								end
-								if maximum_expiration < start_timestamp then
-									maximum_expiration = start_timestamp
-									--effective_duration = duration
-								end
+							if maximum_expiration < start_timestamp then
+								maximum_expiration = start_timestamp
+								--effective_duration = duration
 							end
 						end
-						break
 					end
 				end
 			end

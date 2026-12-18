@@ -314,6 +314,146 @@ function Peachpies.UnitAura(unit, index, filter)
 	return name, icon, count or 0, debuffType, duration or 0, expirationTime or 0, source, isStealable or false, nameplateShowPersonal or false, spellId or 0
 end
 
+-- Per-spell aura lookup for auras Blizzard flags as non-secret (e.g. the
+-- temporary healer buff/HoT list). GetAuraDataByIndex cannot be used while
+-- auras are restricted, so use the by-spell-ID APIs where available.
+local C_UnitAuras_GetUnitAuraBySpellID = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
+local C_UnitAuras_GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+
+local function sanitize_spell_aura(aura, fallback_spellid)
+	if not aura or is_secret(aura) then return nil end
+	local name, icon, applications, dispelName, duration, expirationTime, sourceUnit, isStealable, nameplateShowPersonal, spellId, auraInstanceID
+	local ok = pcall(function()
+		name = aura.name
+		icon = aura.icon
+		applications = aura.applications
+		dispelName = aura.dispelName
+		duration = aura.duration
+		expirationTime = aura.expirationTime
+		sourceUnit = aura.sourceUnit
+		isStealable = aura.isStealable
+		nameplateShowPersonal = aura.nameplateShowPersonal
+		spellId = aura.spellId
+		auraInstanceID = aura.auraInstanceID
+	end)
+	if not ok then return nil end
+	if is_secret(name) or is_secret(icon) or is_secret(applications) or is_secret(dispelName)
+		or is_secret(duration) or is_secret(expirationTime) or is_secret(sourceUnit)
+		or is_secret(isStealable) or is_secret(nameplateShowPersonal) or is_secret(spellId) then
+		return nil
+	end
+	if is_secret(auraInstanceID) then auraInstanceID = nil end
+	return {
+		name = name,
+		icon = icon,
+		applications = applications or 0,
+		dispelName = dispelName,
+		duration = duration or 0,
+		expirationTime = expirationTime or 0,
+		sourceUnit = sourceUnit,
+		isStealable = isStealable or false,
+		nameplateShowPersonal = nameplateShowPersonal or false,
+		spellId = spellId or fallback_spellid,
+		auraInstanceID = auraInstanceID,
+	}
+end
+
+function Peachpies.GetUnitAuraBySpellID(unit, spellid)
+	if not unit or not spellid then return nil end
+	if C_UnitAuras_GetUnitAuraBySpellID then
+		local ok, aura = pcall(C_UnitAuras_GetUnitAuraBySpellID, unit, spellid)
+		if not ok then return nil end
+		if not aura and unit == "player" and C_UnitAuras_GetPlayerAuraBySpellID then
+			local ok_player, player_aura = pcall(C_UnitAuras_GetPlayerAuraBySpellID, spellid)
+			if ok_player then aura = player_aura end
+		end
+		return sanitize_spell_aura(aura, spellid)
+	elseif C_UnitAuras_GetPlayerAuraBySpellID and unit == "player" then
+		local ok, aura = pcall(C_UnitAuras_GetPlayerAuraBySpellID, spellid)
+		if not ok then return nil end
+		return sanitize_spell_aura(aura, spellid)
+	end
+	-- Legacy client fallback (no C_UnitAuras by-spell lookup).
+	for i=1,100 do
+		local name, icon, count, debuffType, duration, expirationTime, source, isStealable,
+		nameplateShowPersonal, spellId = Peachpies.UnitAura(unit, i, nil)
+		if name == nil then break end
+		if spellId == spellid then
+			return {
+				name = name,
+				icon = icon,
+				applications = count or 0,
+				dispelName = debuffType,
+				duration = duration or 0,
+				expirationTime = expirationTime or 0,
+				sourceUnit = source,
+				isStealable = isStealable or false,
+				nameplateShowPersonal = nameplateShowPersonal or false,
+				spellId = spellId,
+			}
+		end
+	end
+	return nil
+end
+
+function Peachpies.UnitAuraBySpellID(unit, spellid)
+	local aura = Peachpies.GetUnitAuraBySpellID(unit, spellid)
+	if not aura then return nil end
+	return aura.name, aura.icon, aura.applications, aura.dispelName,
+		aura.duration, aura.expirationTime, aura.sourceUnit, aura.isStealable,
+		aura.nameplateShowPersonal, aura.spellId
+end
+
+local group_units_temp = {}
+
+function Peachpies.GetGroupUnits(tb)
+	tb = tb or {}
+	wipe(tb)
+	local in_raid = IsInRaid and IsInRaid()
+	if in_raid then
+		local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+		if n <= 0 and GetNumRaidMembers then n = GetNumRaidMembers() or 0 end
+		for i=1,n do
+			local unit = "raid"..i
+			if UnitExists(unit) then
+				tb[#tb+1] = unit
+			end
+		end
+	elseif IsInGroup and IsInGroup() then
+		tb[#tb+1] = "player"
+		for i=1,4 do
+			local unit = "party"..i
+			if UnitExists(unit) then
+				tb[#tb+1] = unit
+			end
+		end
+	else
+		tb[#tb+1] = "player"
+	end
+	return tb
+end
+
+function Peachpies.GetGroupAurasBySpellID(spellid, tb)
+	tb = tb or {}
+	wipe(tb)
+	local count = 0
+	local units = Peachpies.GetGroupUnits(group_units_temp)
+	for i=1,#units do
+		local unit = units[i]
+		local aura = Peachpies.GetUnitAuraBySpellID(unit, spellid)
+		if aura then
+			count = count + 1
+			tb[#tb+1] = { unit = unit, aura = aura }
+		end
+	end
+	return count, tb
+end
+
+function Peachpies.CountGroupAurasBySpellID(spellid)
+	local count = Peachpies.GetGroupAurasBySpellID(spellid)
+	return count
+end
+
 local C_Spell_GetSpellInfo = C_Spell and C_Spell.GetSpellInfo
 local legacy_GetSpellInfo = GetSpellInfo
 function Peachpies.GetSpellInfo(...)
