@@ -27,12 +27,15 @@ local is_spell_known = Peachpies.is_spell_known
 
 local monitored_spells =
 {
-{},
+{
+322109, -- Touch of Death (monitor only)
+},
 {
 116680,
 197908,
 123988,
-325197
+325197,
+322109, -- Touch of Death (monitor only)
 },
 {
 1249625, -- Zenith
@@ -428,7 +431,6 @@ local function cofunc(yd)
 				else
 					rising_sun_kick_usable = is_spell_known_not_cooldown(107428)
 				end
-				local touch_of_death_usable = is_spell_known_not_cooldown(322109) and IsUsableSpell(322109)
 				local breath_of_fire_usable = is_spell_known_not_cooldown(115181)
 				local spinning_crane_kick_usable = is_spell_known_not_cooldown(101546)
 
@@ -585,10 +587,7 @@ local function cofunc(yd)
 					local single_rjw_usable = rjw_usable
 					for i=1,single_target_grids_count do
 						local queue_spell = 100780
-						if touch_of_death_usable then
-							queue_spell = 322109
-							touch_of_death_usable = false
-						elseif single_rjw_usable then
+						if single_rjw_usable then
 							queue_spell = 116847
 							single_rjw_usable = false
 						elseif keg_smash_charges and 0 < keg_smash_charges then
@@ -610,10 +609,7 @@ local function cofunc(yd)
 					local single_faelinestomp_usable = faelinestomp_usable
 					for i=1,single_target_grids_count do
 						local queue_spell = 100780
-						if touch_of_death_usable then
-							queue_spell = 322109
-							touch_of_death_usable = false
-						elseif single_faelinestomp_usable then
+						if single_faelinestomp_usable then
 							queue_spell = 388193
 							single_faelinestomp_usable = false
 						elseif rising_sun_kick_usable then
