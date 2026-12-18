@@ -83,18 +83,36 @@ function Peachpies:loadevent(p,event,...)
 end
 
 
+local C_Secrets_ShouldCooldownsBeSecret = C_Secrets and C_Secrets.ShouldCooldownsBeSecret
+local C_Secrets_ShouldSpellCooldownBeSecret = C_Secrets and C_Secrets.ShouldSpellCooldownBeSecret
+local function cooldowns_are_secret(spellIdentifier)
+	if C_Secrets_ShouldCooldownsBeSecret and C_Secrets_ShouldCooldownsBeSecret() then
+		return true
+	end
+	if spellIdentifier ~= nil and C_Secrets_ShouldSpellCooldownBeSecret then
+		local ok, secret = pcall(C_Secrets_ShouldSpellCooldownBeSecret, spellIdentifier)
+		if ok and secret then
+			return true
+		end
+	end
+	return false
+end
+
 local C_Spell_GetSpellCooldown = C_Spell and C_Spell.GetSpellCooldown
 local legacy_GetSpellCooldown = GetSpellCooldown
-function Peachpies.GetSpellCooldown(...)
+function Peachpies.GetSpellCooldown(spellIdentifier)
 	local startTime, duration, isEnabled, modRate
+	if cooldowns_are_secret(spellIdentifier) then
+		return 0, 0, false, 0
+	end
 	if C_Spell_GetSpellCooldown then
-		local info = C_Spell_GetSpellCooldown(...)
+		local info = C_Spell_GetSpellCooldown(spellIdentifier)
 		if not info or is_secret_table(info) then
 			return 0, 0, false, 0
 		end
 		startTime, duration, isEnabled, modRate = info.startTime, info.duration, info.isEnabled, info.modRate
 	elseif legacy_GetSpellCooldown then
-		startTime, duration, isEnabled, modRate = legacy_GetSpellCooldown(...)
+		startTime, duration, isEnabled, modRate = legacy_GetSpellCooldown(spellIdentifier)
 	else
 		return 0, 0, false, 0
 	end
@@ -123,17 +141,20 @@ end
 
 local C_Spell_GetSpellCharges = C_Spell and C_Spell.GetSpellCharges
 local legacy_GetSpellCharges = GetSpellCharges
-function Peachpies.GetSpellCharges(...)
+function Peachpies.GetSpellCharges(spellIdentifier)
 	local currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate
+	if cooldowns_are_secret(spellIdentifier) then
+		return 0, 0, 0, 0, 0
+	end
 	if C_Spell_GetSpellCharges then
-		local info = C_Spell_GetSpellCharges(...)
+		local info = C_Spell_GetSpellCharges(spellIdentifier)
 		if not info or is_secret_table(info) then
 			return 0, 0, 0, 0, 0
 		end
 		currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate =
 			info.currentCharges, info.maxCharges, info.cooldownStartTime, info.cooldownDuration, info.chargeModRate
 	elseif legacy_GetSpellCharges then
-		currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate = legacy_GetSpellCharges(...)
+		currentCharges, maxCharges, cooldownStartTime, cooldownDuration, chargeModRate = legacy_GetSpellCharges(spellIdentifier)
 	else
 		return 0, 0, 0, 0, 0
 	end
@@ -145,10 +166,24 @@ end
 
 local C_UnitAuras_GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
 local legacy_UnitAura = UnitAura
+local C_Secrets_ShouldAurasBeSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret
+local C_Secrets_ShouldUnitAuraIndexBeSecret = C_Secrets and C_Secrets.ShouldUnitAuraIndexBeSecret
 function Peachpies.UnitAura(unit, index, filter)
 	local name, icon, count, debuffType, duration, expirationTime, source, isStealable, nameplateShowPersonal, spellId
 	if C_UnitAuras_GetAuraDataByIndex then
-		local aura = C_UnitAuras_GetAuraDataByIndex(unit, index, filter)
+		if C_Secrets_ShouldAurasBeSecret and C_Secrets_ShouldAurasBeSecret() then
+			return nil
+		end
+		if C_Secrets_ShouldUnitAuraIndexBeSecret then
+			local ok, secretIndex = pcall(C_Secrets_ShouldUnitAuraIndexBeSecret, unit, index, filter)
+			if not ok or secretIndex then
+				return nil
+			end
+		end
+		local ok, aura = pcall(C_UnitAuras_GetAuraDataByIndex, unit, index, filter)
+		if not ok then
+			return nil
+		end
 		if not aura or is_secret_table(aura) then
 			return nil
 		end
