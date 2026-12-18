@@ -212,12 +212,111 @@ local is_spell_known = Peachpies.is_spell_known
 local GetSpellTexture = Peachpies.GetSpellTexture
 local GetSpellCooldown = Peachpies.GetSpellCooldown
 local GetTime = GetTime
+local is_secret = Peachpies.is_secret
+local C_Spell_GetSpellCooldown = C_Spell and C_Spell.GetSpellCooldown
+local C_Spell_GetSpellCooldownDuration = C_Spell and C_Spell.GetSpellCooldownDuration
+
+local function get_real_cooldown_active(spellid)
+	if not C_Spell_GetSpellCooldown then
+		return nil
+	end
+	local ok, info = pcall(C_Spell_GetSpellCooldown, spellid)
+	if not ok or not info then
+		return nil
+	end
+	local ok_active, active = pcall(function() return info.isActive end)
+	if not ok_active or is_secret(active) or type(active) ~= "boolean" then
+		return nil
+	end
+	if not active then
+		return false
+	end
+	local ok_gcd, onGCD = pcall(function() return info.isOnGCD end)
+	if ok_gcd and not is_secret(onGCD) and onGCD == true then
+		return false
+	end
+	return true
+end
+
+local function clear_display_cooldown(cooldown)
+	if cooldown.Clear then
+		pcall(cooldown.Clear, cooldown)
+	else
+		pcall(cooldown.SetCooldown, cooldown, 0, 0, 0)
+	end
+end
+
+local function set_display_cooldown_from_duration(cooldown, spellid)
+	if not C_Spell_GetSpellCooldownDuration or not cooldown.SetCooldownFromDurationObject then
+		return false
+	end
+	local ok, duration = pcall(C_Spell_GetSpellCooldownDuration, spellid, true)
+	if not ok or not duration then
+		return false
+	end
+	local ok_set = pcall(cooldown.SetCooldownFromDurationObject, cooldown, duration)
+	return ok_set and true or false
+end
 
 function Peachpies.GridSpellMinitoring(tb,spellid,background,center_text,bottom_text,cooldown)
 	if is_spell_known(spellid) then
 		background:SetTexture(GetSpellTexture(spellid))
+		local real_active = get_real_cooldown_active(spellid)
+		if real_active ~= nil then
+			if real_active then
+				if set_display_cooldown_from_duration(cooldown, spellid) then
+					local ap_start, ap_duration, ap_enabled, ap_modRate = GetSpellCooldown(spellid)
+					local _, gcd_duration = GetSpellCooldown(61304)
+					if ap_duration and ap_duration > 0 and ap_duration ~= gcd_duration and not is_secret(ap_duration) and not is_secret(ap_start) then
+						cooldown:SetHideCountdownNumbers(true)
+						local remain_time = ap_start + ap_duration - GetTime()
+						local s = "%.0f"
+						if remain_time < 5 then
+							s = "%.1f"
+						end
+						if remain_time >= 0 then
+							Peachpies.GridCenter(tb,remain_time,5,10,center_text,s)
+							center_text:Show()
+						else
+							center_text:Hide()
+						end
+					else
+						-- Remaining time is secret: hide custom text and let the
+						-- Cooldown widget render its engine-side countdown.
+						center_text:Hide()
+						cooldown:SetHideCountdownNumbers(false)
+					end
+				else
+					local ap_start, ap_duration, ap_enabled, ap_modRate = GetSpellCooldown(spellid)
+					if ap_duration and ap_duration > 0 and not is_secret(ap_duration) then
+						cooldown:SetCooldown(ap_start, ap_duration, ap_modRate)
+						local remain_time = ap_start + ap_duration - GetTime()
+						local s = "%.0f"
+						if remain_time < 5 then
+							s = "%.1f"
+						end
+						if remain_time >= 0 then
+							Peachpies.GridCenter(tb,remain_time,5,10,center_text,s)
+							center_text:Show()
+						else
+							center_text:Hide()
+						end
+					else
+						clear_display_cooldown(cooldown)
+						cooldown:SetHideCountdownNumbers(true)
+						center_text:Hide()
+					end
+				end
+			else
+				clear_display_cooldown(cooldown)
+				cooldown:SetHideCountdownNumbers(true)
+				center_text:Hide()
+			end
+			return true
+		end
 		local ap_start, ap_duration, ap_enabled, ap_modRate  = GetSpellCooldown(spellid)
 		local gcd_start, gcd_duration, gcd_enabled, gcd_modRate = GetSpellCooldown(61304)
+		cooldown:SetHideCountdownNumbers(true)
 		cooldown:SetCooldown(ap_start, ap_duration, ap_modRate)
 		if ap_duration ~= 0 or (gcd_duration ~=0 and ap_duration ~= gcd_duration) then
 			local remain_time = ap_start+ap_duration-GetTime()
@@ -285,8 +384,25 @@ function Peachpies.GridsQueueSpells(castingspellid,castendTimeMS,castingqueue,ba
 		local spellid = castingqueue[starti]
 		if spellid then
 			backgrounds[i]:SetTexture(GetSpellTexture(spellid))
-			local cd_start, cd_duration, cd_enabled, cd_modRate = GetSpellCooldown(spellid)
-			cooldowns[i]:SetCooldown(cd_start, cd_duration, cd_modRate)
+			local cooldown = cooldowns[i]
+			local real_active = get_real_cooldown_active(spellid)
+			if real_active ~= nil then
+				if real_active then
+					if not set_display_cooldown_from_duration(cooldown, spellid) then
+						local cd_start, cd_duration, cd_enabled, cd_modRate = GetSpellCooldown(spellid)
+						if cd_duration and cd_duration > 0 and not is_secret(cd_start) and not is_secret(cd_duration) then
+							cooldown:SetCooldown(cd_start, cd_duration, cd_modRate)
+						else
+							clear_display_cooldown(cooldown)
+						end
+					end
+				else
+					clear_display_cooldown(cooldown)
+				end
+			else
+				local cd_start, cd_duration, cd_enabled, cd_modRate = GetSpellCooldown(spellid)
+				cooldown:SetCooldown(cd_start, cd_duration, cd_modRate)
+			end
 		end
 		starti = starti + 1
 	end

@@ -173,7 +173,7 @@ local function show_mage_cooldown_tooltip(owner, spellid)
 	end
 	if Peachpies.GetSpecialization() == 1 then
 		if spell_cooldown_is_secret(spellid) then
-			GameTooltip:AddLine("Blizzard hides this cooldown's remaining time/charges in combat. The grid can still read ready vs on-cooldown protected flags, but exact timers/charges are hidden; track the sweep/timer manually.", 1, 0.35, 0.35, true)
+			GameTooltip:AddLine("Blizzard hides raw cooldown timing/charges in combat. The grid still draws the cooldown swipe/countdown via the engine DurationObject; only exact charge counts may stay hidden.", 1, 0.35, 0.35, true)
 		end
 		GameTooltip:AddLine(" ", 0, 0, 0)
 		if auras_are_secret() then
