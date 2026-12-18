@@ -196,12 +196,11 @@ local function get_spell_charge_usable_safe(spellid)
 	end
 	-- A non-nil result proves this spell is charge-based. Never fall back to
 	-- GetSpellCooldown for it: regular cooldown queries can report "ready"
-	-- while the charge is still recharging. Default to not usable if the
-	-- charge fields are hidden or unreadable.
+	-- while the charge is still recharging.
 	known_charge_spells[spellid] = true
 	local ok_max, maxCharges = pcall(function() return info.maxCharges end)
 	if not ok_max or is_secret(maxCharges) or type(maxCharges) ~= "number" or maxCharges <= 0 then
-		return false
+		return nil
 	end
 	local ok_current, currentCharges = pcall(function() return info.currentCharges end)
 	if ok_current and not is_secret(currentCharges) and type(currentCharges) == "number" then
@@ -210,11 +209,18 @@ local function get_spell_charge_usable_safe(spellid)
 	local ok_active, active = pcall(function() return info.isActive end)
 	if ok_active and not is_secret(active) and type(active) == "boolean" then
 		-- isActive is NeverSecret. False means at maximum charges; true means
-		-- charging. For a single-charge spell true means zero charges. For
-		-- multi-charge spells be conservative when currentCharges is hidden.
-		return not active
+		-- recharging. A single-charge spell recharging means zero charges.
+		-- For multi-charge spells true is ambiguous (1/2 or 0/2 charges), so
+		-- return nil and let callers use their charge history.
+		if not active then
+			return true
+		end
+		if maxCharges <= 1 then
+			return false
+		end
+		return nil
 	end
-	return false
+	return nil
 end
 
 local function get_spell_cooldown_active_safe(spellid)
@@ -725,20 +731,25 @@ local function spell_charge_usable(spellid)
 	return get_spell_charge_usable_safe(spellid)
 end
 
-local function spell_core_ready(spellid)
+local function spell_readiness_state(spellid, require_known)
+	if require_known and not is_spell_known(spellid) then
+		return nil
+	end
 	local charge_usable = spell_charge_usable(spellid)
 	if charge_usable ~= nil then
 		return charge_usable
 	end
+	if known_charge_spells[spellid] then
+		-- Charge-based spell with unreadable/ambiguous charge state: unknown,
+		-- not "ready" via a regular cooldown query.
+		return nil
+	end
 	if cooldowns_are_secret(spellid) then
-		if known_charge_spells[spellid] then
-			return false
-		end
 		local active = get_spell_cooldown_active_safe(spellid)
 		if active ~= nil then
 			return not active
 		end
-		return false
+		return nil
 	end
 	local start, duration, enabled, modRate = GetSpellCooldown(spellid)
 
@@ -747,6 +758,10 @@ local function spell_core_ready(spellid)
 		return true
 	end
 	return false
+end
+
+local function spell_core_ready(spellid)
+	return spell_readiness_state(spellid, false) == true
 end
 
 local function is_spell_not_cooldown(spellid)
@@ -773,10 +788,14 @@ local function is_spell_known_not_cooldown(spellid)
 	if not is_spell_known(spellid) then
 		return nil
 	end
-	return spell_core_ready(spellid)
+	return spell_readiness_state(spellid, false) == true
 end
 
 Peachpies.is_spell_known_not_cooldown = is_spell_known_not_cooldown
+
+function Peachpies.GetSpellReadinessState(spellid)
+	return spell_readiness_state(spellid, true)
+end
 
 function Peachpies.monitor_spells_maximum(tb)
 	local maximum_count = 0

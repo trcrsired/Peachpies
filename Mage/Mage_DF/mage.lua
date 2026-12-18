@@ -817,20 +817,20 @@ local function cofunc(yd)
 						known_pulse = is_spell_known(1241462),
 						known_evocation = is_spell_known(12051),
 						orb_ready = (function()
-							local ready = is_spell_known_not_cooldown(153626) == true
-							if not ready and spell_cooldown_is_secret(153626) and fallback_orb_charges and fallback_orb_charges > 0 then
-								ready = true
+							local state = Peachpies.GetSpellReadinessState(153626)
+							if state ~= nil then
+								return state
 							end
-							return ready
+							return spell_cooldown_is_secret(153626) and fallback_orb_charges and fallback_orb_charges > 0 or false
 						end)(),
 						pulse_ready = (function()
-							local ready = is_spell_known_not_cooldown(1241462) == true
-							if not ready and spell_cooldown_is_secret(1241462) and fallback_pulse_ready_at > 0 and now >= fallback_pulse_ready_at then
-								ready = true
+							local state = Peachpies.GetSpellReadinessState(1241462)
+							if state ~= nil then
+								return state
 							end
-							return ready
+							return spell_cooldown_is_secret(1241462) and fallback_pulse_ready_at > 0 and now >= fallback_pulse_ready_at or false
 						end)(),
-						evocation_ready = is_spell_known_not_cooldown(12051) == true,
+						evocation_ready = Peachpies.GetSpellReadinessState(12051) == true,
 						is_12_2 = is_12_2_version(),
 					}
 					local single_queue = build_arcane_queue(base_state, false, single_target_grids_count)
