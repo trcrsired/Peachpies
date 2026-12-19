@@ -45,15 +45,6 @@ local function is_unit_visible(u)
 	return value
 end
 
-local function auras_are_restricted()
-	local C_Secrets = C_Secrets
-	local fn = C_Secrets and C_Secrets.ShouldAurasBeSecret
-	if not fn then return false end
-	local ok, value = pcall(fn)
-	if not ok or is_secret(value) then return false end
-	return not not value
-end
-
 -- Expected effective healing of one cast on a target with the given missing
 -- health, accounting for crit chance and crit healing multiplier.
 -- applytype 1: direct heal (crit applies to the whole cast, e.g. Vivify)
@@ -189,7 +180,6 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	local visible_counts = 0
 	local applying_counts = 0
 	local health_unavailable = false
-	local aura_restricted = with_buff and auras_are_restricted() or false
 
 --	local eventfeedback = metadata.eventfeedback
 
@@ -246,7 +236,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 			local this_has_buff = true
 			if with_buff then
 				this_has_buff = false
-				local aura = (not aura_restricted) and GetUnitAuraBySpellID(u, with_buff) or nil
+				local aura = GetUnitAuraBySpellID(u, with_buff)
 				if aura then
 					if aura.timing_secret then
 						this_has_buff = true
@@ -305,19 +295,6 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		end
 	end
 
-	if health_unavailable or aura_restricted then
-		-- Values are secret/unreadable: do not display fake or partial data.
-		-- Out of combat/unrestricted they become readable and display normally.
-		if bar_frame then
-			bar_frame:Hide()
-		end
-		grid_frame:Hide()
-		if grid_hider then
-			grid_hider:Show()
-		end
-		return
-	end
-
 	if visible_counts == 0 then
 		if bar_frame then
 			bar_frame:Hide()
@@ -354,6 +331,22 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		grid_frame:Show()
 		return
 	end
+	Peachpies_GridCenter(grid_profile,applying_counts,effective_green_number,effective_blue_number,grid_meta.center_text)
+	if with_buff and not pbuff then
+		local gcd = 1.5/(1+GetHaste()/100)
+		Peachpies_GridCenter(grid_profile,first_disappear_expiration-timestamp,gcd,gcd*3,grid_meta.bottom_text,"%.1f")
+	end
+
+	if health_unavailable then
+		-- Grid count/timer does not depend on health; only the healing bar does.
+		bar_frame:Hide()
+		if grid_hider then
+			grid_hider:Show()
+		end
+		grid_frame:Show()
+		return
+	end
+
 	local crit = GetCritChance() / 100
 	if crit < 0 then crit = 0 elseif crit > 1 then crit = 1 end
 	local spell_healing_base = GetSpellBonusHealing() * metadata.constant
@@ -399,12 +392,6 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	if manacost and manacost > 0 then
 		health_deficits = health_deficits / manacost
 		total_healing = total_healing / manacost
-	end
-
-	Peachpies_GridCenter(grid_profile,applying_counts,effective_green_number,effective_blue_number,grid_meta.center_text)
-	if with_buff and not pbuff then
-		local gcd = 1.5/(1+GetHaste()/100)
-		Peachpies_GridCenter(grid_profile,first_disappear_expiration-timestamp,gcd,gcd*3,grid_meta.bottom_text,"%.1f")
 	end
 
 	local bret = Peachpies_Barset(bar_profile,health_deficits,total_healing,bar_meta)
