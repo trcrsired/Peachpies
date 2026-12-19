@@ -2,5 +2,4 @@
 ..\FrameXML\UI.xsd">
 	<Script file="monk.lua"/>
 	<Script file="ReM.lua"/>
-	<Script file="EF.lua"/>
 </Ui>
