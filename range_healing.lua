@@ -318,7 +318,12 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		end
 	end
 
-	if bar_frame == nil then
+	if bar_frame == nil or health_unavailable then
+		-- Cannot compute missing health when UnitHealth is secret. Do not invent a
+		-- 100% bar; keep the count/timer grid only.
+		if bar_frame then
+			bar_frame:Hide()
+		end
 		Peachpies_GridCenter(grid_profile,applying_counts,effective_green_number,effective_blue_number,grid_meta.center_text)
 		if with_buff and not pbuff then
 			local gcd = 1.5/(1+GetHaste()/100)
@@ -356,39 +361,20 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	end
 
 	local caps = metadata.caps
+	local injured = #temp_tb
+	if caps and injured > caps then
+		table_sort(temp_tb, function(a,b) return a > b end)
+		injured = caps
+	end
 	local health_deficits = 0
-	local total_healing = 0
-
-	if health_unavailable then
-		-- Unit health values are secret in restricted combat, so overheal/deficits
-		-- cannot be read by addon Lua. Estimate using full expected healing on
-		-- applicable targets (coverage), scaled by the spell's target cap.
-		local effective_targets = applying_counts
-		local target_slots
-		if caps then
-			if effective_targets > caps then effective_targets = caps end
-			target_slots = caps
-		else
-			target_slots = visible_counts
-		end
-		health_deficits = expected_full_heal * effective_targets
-		total_healing = expected_full_heal * target_slots
+	for i=1,injured do
+		health_deficits = health_deficits + expected_effective_heal(temp_tb[i])
+	end
+	local total_healing
+	if caps then
+		total_healing = expected_full_heal * caps
 	else
-		local injured = #temp_tb
-		if caps and injured > caps then
-			table_sort(temp_tb, function(a,b) return a > b end)
-			injured = caps
-		end
-		local expected_effective = 0
-		for i=1,injured do
-			expected_effective = expected_effective + expected_effective_heal(temp_tb[i])
-		end
-		health_deficits = expected_effective
-		if caps then
-			total_healing = expected_full_heal * caps
-		else
-			total_healing = expected_full_heal * visible_counts
-		end
+		total_healing = expected_full_heal * visible_counts
 	end
 
 	local manacost = metadata.manacost
