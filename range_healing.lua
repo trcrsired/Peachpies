@@ -45,6 +45,15 @@ local function is_unit_visible(u)
 	return value
 end
 
+local function auras_are_restricted()
+	local C_Secrets = C_Secrets
+	local fn = C_Secrets and C_Secrets.ShouldAurasBeSecret
+	if not fn then return false end
+	local ok, value = pcall(fn)
+	if not ok or is_secret(value) then return false end
+	return not not value
+end
+
 -- Expected effective healing of one cast on a target with the given missing
 -- health, accounting for crit chance and crit healing multiplier.
 -- applytype 1: direct heal (crit applies to the whole cast, e.g. Vivify)
@@ -180,6 +189,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	local visible_counts = 0
 	local applying_counts = 0
 	local health_unavailable = false
+	local aura_restricted = with_buff and auras_are_restricted() or false
 
 --	local eventfeedback = metadata.eventfeedback
 
@@ -236,7 +246,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 			local this_has_buff = true
 			if with_buff then
 				this_has_buff = false
-				local aura = GetUnitAuraBySpellID(u, with_buff)
+				local aura = (not aura_restricted) and GetUnitAuraBySpellID(u, with_buff) or nil
 				if aura then
 					if aura.timing_secret then
 						this_has_buff = true
@@ -295,7 +305,22 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		end
 	end
 
-	if visible_counts == 0 or health_unavailable then
+	if health_unavailable or aura_restricted then
+		-- Secret health/aura data: hide counts, timers, and healing bar, but keep
+		-- the spell icon visible.
+		if bar_frame then
+			bar_frame:Hide()
+		end
+		grid_meta.center_text:Hide()
+		grid_meta.bottom_text:Hide()
+		if grid_hider then
+			grid_hider:Show()
+		end
+		grid_frame:Show()
+		return
+	end
+
+	if visible_counts == 0 then
 		if bar_frame then
 			bar_frame:Hide()
 		end
