@@ -2,7 +2,12 @@ local LibStub = LibStub
 local AceAddon = LibStub("AceAddon-3.0")
 local Peachpies = AceAddon:GetAddon("Peachpies")
 local Peachpies_Options = AceAddon:NewAddon("Peachpies_Options","AceEvent-3.0")
-local L = LibStub("AceLocale-3.0"):GetLocale("Peachpies")
+local AceLocale = LibStub("AceLocale-3.0")
+local L = AceLocale:NewLocale("Peachpies", "enUS", true)
+if L then
+	L["default_desc_str"] = "Default settings"
+end
+L = AceLocale:GetLocale("Peachpies")
 Peachpies_Options.options = {
 	type = "group",
 	name = "Peachpies",
