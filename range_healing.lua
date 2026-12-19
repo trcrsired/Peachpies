@@ -180,6 +180,9 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	local visible_counts = 0
 	local applying_counts = 0
 	local health_unavailable = false
+	-- Aura-only monitors (e.g. Power Word: Radiance/Atonement) have no
+	-- health-dependent bar, so never read unit health for them.
+	local reads_health = bar_frame ~= nil
 
 --	local eventfeedback = metadata.eventfeedback
 
@@ -284,11 +287,13 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 				end
 				if is_applying then
 					applying_counts = applying_counts + 1
-					local deficit = read_health_deficit(u)
-					if deficit == nil then
-						health_unavailable = true
-					elseif deficit > 0 then
-						temp_tb[#temp_tb+1] = deficit
+					if reads_health then
+						local deficit = read_health_deficit(u)
+						if deficit == nil then
+							health_unavailable = true
+						elseif deficit > 0 then
+							temp_tb[#temp_tb+1] = deficit
+						end
 					end
 				end
 			end
