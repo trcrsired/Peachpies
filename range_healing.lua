@@ -295,7 +295,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		end
 	end
 
-	if visible_counts == 0 then
+	if visible_counts == 0 or health_unavailable then
 		if bar_frame then
 			bar_frame:Hide()
 		end
@@ -318,12 +318,7 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 		end
 	end
 
-	if bar_frame == nil or health_unavailable then
-		-- Cannot compute missing health when UnitHealth is secret. Do not invent a
-		-- 100% bar; keep the count/timer grid only.
-		if bar_frame then
-			bar_frame:Hide()
-		end
+	if bar_frame == nil then
 		Peachpies_GridCenter(grid_profile,applying_counts,effective_green_number,effective_blue_number,grid_meta.center_text)
 		if with_buff and not pbuff then
 			local gcd = 1.5/(1+GetHaste()/100)
