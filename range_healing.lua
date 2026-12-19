@@ -306,17 +306,15 @@ function Peachpies.handle_range_healing_spell(spells, grid_meta,grid_profile,
 	end
 
 	if health_unavailable or aura_restricted then
-		-- Secret health/aura data: hide counts, timers, and healing bar, but keep
-		-- the spell icon visible.
+		-- Values are secret/unreadable: do not display fake or partial data.
+		-- Out of combat/unrestricted they become readable and display normally.
 		if bar_frame then
 			bar_frame:Hide()
 		end
-		grid_meta.center_text:Hide()
-		grid_meta.bottom_text:Hide()
+		grid_frame:Hide()
 		if grid_hider then
 			grid_hider:Show()
 		end
-		grid_frame:Show()
 		return
 	end
 
