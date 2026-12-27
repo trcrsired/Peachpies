@@ -1,3 +1,4 @@
+-- CurseForge release build trigger
 local Peachpies = LibStub("AceAddon-3.0"):NewAddon("Peachpies","AceEvent-3.0","AceConsole-3.0")
 local issecretvalue = issecretvalue or function() return false end
 local issecrettable = issecrettable or function() return false end
