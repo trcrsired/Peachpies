@@ -3,16 +3,10 @@
 ## Title: Peachpies Options
 ## LoadOnDemand: 1
 ## X-PEACHPIES-MESSAGE: Peachpies_ChatCommand
+## OptionalDeps: Ace3, AceGUI-3.0-SharedMediaWidgets
 
-#@no-lib-strip@
-Libs\AceGUI-3.0\AceGUI-3.0.xml
-Libs\AceConfig-3.0\AceConfig-3.0.xml
-Libs\AceDBOptions-3.0\AceDBOptions-3.0.xml
-Libs\AceLocale-3.0\AceLocale-3.0.xml
-Libs\AceGUI-3.0-SharedMediaWidgets\widget.xml
-#@end-no-lib-strip@
 
-locale\locale.xml
+locale\locale.lua
 Init.lua
 grids.lua
 grid.lua
